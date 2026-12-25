@@ -1,4 +1,4 @@
-import {AIR,newQuarry,breach,diversion,step,tally,brush} from './sim.js';
+import {AIR,newQuarry,breach,diversion,lowerSluice,step,tally,brush,snapshot} from './sim.js';
 import {openVoxelWasm} from './blood-wasm.js';
 
 let engine=null, backend='JavaScript';
@@ -15,7 +15,7 @@ const fresh=(seed)=>{const w=newQuarry(seed);return engine?engine.bind(w):w;};
 let world=fresh(), running=false, stat={tick:0,active:0,moved:0,eroded:0};
 let frames=0;
 function publish(){
- const vox=world.cells.slice();
+ const vox=snapshot(world);
  postMessage({kind:'state',vox,stat:{...stat,...tally(world),running,backend}},[vox.buffer]);
 }
 onmessage=({data:m})=>{
@@ -25,6 +25,7 @@ onmessage=({data:m})=>{
   case 'step':running=false;stat=advance(world);break;
   case 'breach':breach(world);running=true;break;
   case 'divert':diversion(world);break;
+  case 'lower':lowerSluice(world);break;
   case 'brush':brush(world,...m.xyz,m.radius,m.material??AIR);break;
  }
  publish();

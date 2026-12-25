@@ -5,8 +5,8 @@ const $=s=>document.querySelector(s),canvas=$('#quarry');
 const toolList=[...document.querySelectorAll('[data-tool]')];
 const mat=[AIR,SAND,WATER,ROCK];
 const dim=[W,H,D],axisNames=['X','Y','Z'];
-let yaw=.76,pitch=.59,zoom=153,axis=2,slice=D,tool=0,cursor=null,cam;
-let cells=null,stat={},start=null,worker,render,dirty=true,previous=0;
+let yaw=.76,pitch=.59,zoom=209,axis=2,slice=D,tool=0,cursor=null,cam,focus;
+let cells=null,stat={},start=null,worker,render,dirty=true,previous=0,optics=true,visualTime=0;
 function command(type,extra={}){worker.postMessage({type,...extra});}
 function fail(e){$('#status').textContent=e instanceof Error?e.message:String(e);$('#status').classList.add('fault');}
 function setTool(i){tool=i;toolList.forEach((b,j)=>b.setAttribute('aria-pressed',j===i));}
@@ -40,23 +40,30 @@ try {
    $('#status').textContent=stat.running?'HILLSIDE ACTIVE':'TIME HELD';
    $('#tick').textContent=String(stat.tick).padStart(4,'0');
    $('#eroded').textContent=stat.eroded.toLocaleString();
-   $('#escaped').textContent=stat.escaped.toLocaleString();
-   $('#diverted').textContent=stat.diverted.toLocaleString();
+   $('#escaped').textContent=Math.round(stat.escaped/255).toLocaleString();
+   $('#diverted').textContent=Math.round(stat.diverted/255).toLocaleString();
+   $('#pooled').textContent=Math.round(stat.pooled/255).toLocaleString();
    $('#run').textContent=stat.running?'Pause':'Play';
    $('#work').textContent=stat.active+' awake chunks'+(Number.isFinite(stat.ms)?' / '+stat.ms.toFixed(1)+' ms last step':'');
  };
- for(const id of ['run','step','reset','breach','divert'])$('#'+id).onclick=()=>command(id);
+ for(const id of ['run','step','reset','breach','divert','lower'])$('#'+id).onclick=()=>command(id);
  toolList.forEach((b,i)=>b.onclick=()=>setTool(i));
  $('#radius').oninput=()=>{$('#radiusVal').textContent=$('#radius').value;dirty=true;};
  $('#axis').onchange=e=>{axis=Number(e.target.value);$('#slice').max=dim[axis];setSlice(dim[axis]);};
  $('#slice').oninput=e=>setSlice(Number(e.target.value));
- $('#section').onclick=()=>{axis=2;$('#axis').value=2;$('#slice').max=D;setSlice(39);yaw=.42;pitch=.49;zoom=125;dirty=true;};
- $('#whole').onclick=()=>{setSlice(dim[axis]);};
+ function viewZ(depth,yaw0,pitch0,zoom0,center){
+  axis=2;$('#axis').value=2;$('#slice').max=D;setSlice(depth);
+  yaw=yaw0;pitch=pitch0;zoom=zoom0;focus=center;dirty=true;
+ }
+ $('#section').onclick=()=>viewZ(62,.37,.50,180);
+ $('#cavern').onclick=()=>viewZ(27,.30,.40,116,[87,21,20]);
+ $('#optics').onchange=e=>{optics=e.target.checked;dirty=true;};
+ $('#whole').onclick=()=>viewZ(D,.76,.59,209);
  window.addEventListener('keydown',onKey);
  function point(e){
    if(!cells)return null;
    const r=canvas.getBoundingClientRect();
-   return pick(cells,camera(yaw,pitch,zoom),e.clientX-r.left,e.clientY-r.top,r.width,r.height,axis,slice);
+   return pick(cells,camera(yaw,pitch,zoom,focus),e.clientX-r.left,e.clientY-r.top,r.width,r.height,axis,slice);
  }
  canvas.addEventListener('pointerdown',e=>{
    if(!e.isPrimary||(e.button!==0&&e.button!==2))return;
@@ -84,12 +91,13 @@ try {
  canvas.addEventListener('pointercancel',()=>{start=null;cursor=null;dirty=true;});
  canvas.addEventListener('pointerleave',()=>{if(!start){cursor=null;dirty=true;}});
  canvas.addEventListener('contextmenu',e=>e.preventDefault());
- canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(60,Math.min(275,zoom*Math.exp(e.deltaY*.001)));dirty=true;},{passive:false});
+ canvas.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(64,Math.min(360,zoom*Math.exp(e.deltaY*.001)));dirty=true;},{passive:false});
  new ResizeObserver(()=>{dirty=true;}).observe(canvas);
  function frame(at){
   if(cells&&(dirty||(stat.running&&at-previous>62))){
-   cam=camera(yaw,pitch,zoom);
-   render.draw(cam,axis,slice,cursor,Number($('#radius').value),at/1000);dirty=false;previous=at;
+   cam=camera(yaw,pitch,zoom,focus);
+   if(stat.running)visualTime=at/1000;
+   if(render.draw(cam,axis,slice,cursor,Number($('#radius').value),visualTime,optics)!==false){dirty=false;previous=at;}
   }
   requestAnimationFrame(frame);
  }

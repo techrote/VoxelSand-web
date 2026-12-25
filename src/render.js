@@ -13,7 +13,7 @@ uniform vec2 Res;
 uniform vec3 Eye,Right,Up,Forward,Cursor;
 uniform vec3 Size;
 uniform int Axis,Slice;
-uniform float Brush,Time,Zoom;
+uniform float Brush,Time,Zoom,Optics;
 float noise(ivec3 p){return fract(sin(dot(vec3(p),vec3(41.73,91.07,12.13)))*43758.5453);}
 bool inside(ivec3 p){
  if(any(lessThan(p,ivec3(0)))||any(greaterThanEqual(vec3(p),Size)))return false;
@@ -53,13 +53,13 @@ void main(){
    else n=vec3(0,0,-stepDir.z);
  }
  vec3 col=vec3(0);float tr=1.;
- for(int j=0;j<240;j++){
+ for(int j=0;j<448;j++){
    if(t>far||tr<.015)break;
    uint m=material(p);
    float nextT=min(side.x,min(side.y,side.z));
    if(m!=0u){
      float grain=noise(p);
-     vec3 shade=m==1u?vec3(.29,.34,.34):m==2u?vec3(.91,.59,.27):m==4u?vec3(.66,.36,.16):vec3(.18,.24,.26);
+     vec3 shade=m==1u?vec3(.28,.32,.35):m==2u?vec3(.87,.56,.30):m==4u?vec3(.70,.37,.19):m==6u?vec3(.22,.27,.32):m==7u?vec3(.50,.37,.25):vec3(.14,.21,.24);
      float stripe=.8+.2*sin(float(p.y)*1.29+float(p.x)*.11+float(p.z)*.07);
      float light=.45+.65*max(dot(n,normalize(vec3(-.4,1.,.48))),0.);
      vec3 hit=Eye+rd*t;
@@ -68,13 +68,19 @@ void main(){
      bool cut=(Axis==0&&p.x==Slice-1&&n.x>.5)||(Axis==1&&p.y==Slice-1&&n.y>.5)||(Axis==2&&p.z==Slice-1&&n.z>.5);
      shade*=light*stripe*(.84+.31*grain);
      if(cut)shade=mix(shade,vec3(.66,.81,.75),.15+bevel*.08);
-     if(m==3u){
-       float surface=material(p+ivec3(0,1,0))!=3u?1.:0.;
-       float ripples=sin((hit.x+hit.z)*.79+Time*3.0+grain*2.)*.05;
-       vec3 water=mix(vec3(.02,.33,.44),vec3(.25,.85,.83),surface*.50+max(ripples,0.)*3.);
-       float alpha=1.-exp(-max(nextT-t,.08)*.24-surface*.13);
-       col+=water*tr*alpha;
-       tr*=1.-alpha;
+     if(m>=16u){
+       float top=float(p.y)+clamp(float(m-16u)/239.,.004,1.);
+       float enter=t,leave=nextT;
+       if(rd.y<-.0001)enter=max(t,(top-Eye.y)/rd.y);
+       else if(rd.y>.0001)leave=min(nextT,(top-Eye.y)/rd.y);
+       else if(hit.y>top)leave=t;
+       if(leave>enter){
+        float surface=material(p+ivec3(0,1,0))==0u?1.:0.;
+        float ripple=sin(hit.x*.76+hit.z*.49-Time*1.8)*.035*Optics;
+        vec3 water=mix(vec3(.018,.24,.32),vec3(.12,.56,.54),surface*.55+max(ripple,0.)*3.);
+        float alpha=1.-exp(-(leave-enter)*.15-surface*.1);
+        col+=water*tr*alpha;tr*=1.-alpha;
+       }
      }else{
        if(Cursor.x>=0.&&length(vec3(p)+.5-Cursor)<=Brush+.5)shade=mix(shade,vec3(.78,1.,.66),.55);
        col+=shade*tr;tr=0.;break;
@@ -91,8 +97,7 @@ const add=(a,b)=>a.map((q,i)=>q+b[i]);
 const scale=(a,s)=>a.map(x=>x*s);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const unit=(a)=>scale(a,1/Math.hypot(...a));
-export function camera(yaw,pitch,distance){
- const center=[48,14,36];
+export function camera(yaw,pitch,distance,center=[64,27,62]){
  const eye=add(center,scale([Math.cos(pitch)*Math.sin(yaw),Math.sin(pitch),Math.cos(pitch)*Math.cos(yaw)],distance));
  const forward=unit(add(center,scale(eye,-1))),right=unit(cross(forward,[0,1,0])),up=cross(right,forward);
  return {eye,right,up,forward,zoom:.49};
@@ -129,7 +134,7 @@ export function makeRenderer(canvas){
  gl.linkProgram(program);
  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));
  gl.useProgram(program);
- const u={};for(const n of ['Vox','Res','Eye','Right','Up','Forward','Size','Cursor','Axis','Slice','Brush','Time','Zoom'])u[n]=gl.getUniformLocation(program,n);
+ const u={};for(const n of ['Vox','Res','Eye','Right','Up','Forward','Size','Cursor','Axis','Slice','Brush','Time','Zoom','Optics'])u[n]=gl.getUniformLocation(program,n);
  const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_3D,tex);
  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
  gl.texStorage3D(gl.TEXTURE_3D,1,gl.R8UI,W,H,D);
@@ -137,7 +142,7 @@ export function makeRenderer(canvas){
  gl.uniform1i(u.Vox,0);gl.uniform3f(u.Size,W,H,D);
  return {
   upload(a){gl.texSubImage3D(gl.TEXTURE_3D,0,0,0,0,W,H,D,gl.RED_INTEGER,gl.UNSIGNED_BYTE,a);},
-  draw(cam,axis,slice,cursor,brush,time){
+  draw(cam,axis,slice,cursor,brush,time,optics=true){
    const rect=canvas.getBoundingClientRect(),density=Math.min(devicePixelRatio,1.25,900/rect.width);
    const w=Math.max(1,Math.round(rect.width*density)),h=Math.max(1,Math.round(rect.height*density));
    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
@@ -145,7 +150,7 @@ export function makeRenderer(canvas){
    gl.uniform2f(u.Res,w,h);
    for(const k of ['eye','right','up','forward'])gl.uniform3fv(u[k[0].toUpperCase()+k.slice(1)],cam[k]);
    gl.uniform3fv(u.Cursor,cursor?cursor.map(x=>x+.5):[-1,-1,-1]);
-   gl.uniform1i(u.Axis,axis);gl.uniform1i(u.Slice,slice);gl.uniform1f(u.Brush,brush);gl.uniform1f(u.Time,time);gl.uniform1f(u.Zoom,cam.zoom);
+   gl.uniform1i(u.Axis,axis);gl.uniform1i(u.Slice,slice);gl.uniform1f(u.Brush,brush);gl.uniform1f(u.Time,time);gl.uniform1f(u.Zoom,cam.zoom);gl.uniform1f(u.Optics,optics?1:0);
    gl.drawArrays(gl.TRIANGLES,0,3);
   }
  };
