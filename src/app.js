@@ -8,7 +8,7 @@ const mat=[AIR,SAND,WATER,ROCK];
 const dim=[W,H,D],axisNames=['X','Y','Z'];
 const home=[W*.47,13,D*.48];
 const held=new Set(),touch=new Map(),pointers=new Map();
-let pilot=false,pod=null,lamp=true,fog=1.65,orbitDistance=14,previousReadout=0;
+let pilot=false,pod=null,lamp=false,fog=1.65,orbitDistance=14,previousReadout=0;
 const moves=new Set(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']);
 let yaw=.63,pitch=.60,zoom=325,axis=2,slice=D,tool=0,cursor=null,cam,focus=[...home],pinch=null,lastFrame=0;
 const clamp=(x,min,max)=>Math.max(min,Math.min(max,x));

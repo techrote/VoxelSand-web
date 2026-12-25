@@ -24,8 +24,11 @@ fn material(p:vec3i)->u32 {
 fn display(c:vec3f)->vec4f{return vec4f(pow(clamp(c,vec3f(0),vec3f(1)),vec3f(.9)),1);}
 // Inverse FFT tile: signed displacement and two height derivatives.
 fn surfaceWave(p:vec2f)->vec3f{
- let t=textureSampleLevel(spectral,waveSampler,p/72.,0.).rgb;
- return (t*255.-128.)/127.*vec3f(.84,.42,.42);
+ let a=(textureSampleLevel(spectral,waveSampler,p/72.,0.).rgb*255.-128.)/127.;
+ let q=vec2f(.8*p.x-.6*p.y,.6*p.x+.8*p.y);
+ let b=(textureSampleLevel(spectral,waveSampler,q/58.+vec2f(.19,.37),0.).rgb*255.-128.)/127.;
+ let grad=vec2f(.8*b.y+.6*b.z,-.6*b.y+.8*b.z);
+ return vec3f(.29*a.x+.049*b.x,.245*a.y+.052*grad.x,.245*a.z+.052*grad.y);
 }
 fn isBank(m:u32)->bool{return m>0u&&m<16u;}
 fn waterFill(m:u32)->f32{return clamp(f32(m-16u)/239.,.004,1.);}
@@ -41,13 +44,14 @@ fn stone(m:u32)->vec3f{
 fn daylight(d:vec3f)->vec3f{
  let k=clamp(d.y*.95+.32,0.,1.);
  let haze=mix(vec3f(.46,.58,.52),vec3f(.10,.31,.48),k);
- let light=normalize(vec3f(-.42,.67,.61));
- let glint=pow(max(0.,dot(d,light)),110.);
- let bands=smoothstep(.28,.80,sin(d.x*8.+d.y*23.)*.55+sin(d.z*17.-d.y*14.)*.45);
- return haze+vec3f(.23,.25,.20)*bands*(1.-k)+glint*vec3f(1.4,1.09,.72);
+ let panel=pow(max(0.,dot(d,normalize(vec3f(-.42,.67,.61)))),36.);
+ let fill=pow(max(0.,dot(d,normalize(vec3f(.48,.81,-.26)))),55.);
+ return haze+vec3f(1.18,.84,.48)*panel+vec3f(.35,.61,.80)*fill;
 }
-const fixtures=array<vec3f,3>(vec3f(47.5,52.5,65.5),vec3f(168.5,30.5,154.5),vec3f(126.5,23.5,151.5));
-const fixturesColor=array<vec3f,3>(vec3f(1.,.57,.23),vec3f(1.,.51,.21),vec3f(.20,.84,1.));
+// Broad fixed room projectors, entirely above the highest water in each set.
+const rooms=array<vec3f,2>(vec3f(39.,76.,58.),vec3f(154.,56.,152.));
+const aims=array<vec3f,2>(vec3f(.24,-1.,.09),vec3f(-.30,-1.,.18));
+const roomsColor=array<vec3f,2>(vec3f(1.0,.69,.43),vec3f(.41,.72,1.0));
 fn skyPower()->vec3f{return normalize(vec3f(-.42,.67,.61));}
 fn podAxis()->vec3f{return vec3f(v.flight.x,0.,v.flight.y);}
 fn podRight()->vec3f{return vec3f(-v.flight.y,0.,v.flight.x);}
@@ -71,19 +75,23 @@ fn visibility(p:vec3f,d:vec3f,length:f32)->f32{
  }
  return 1.;
 }
-fn nearLights(q:vec3f,n:vec3f)->vec3f{
- var color=vec3f(0);
- for(var i=0;i<3;i++){
-  let d=fixtures[i]-q;
+fn roomLight(q:vec3f,n:vec3f,volume:bool)->vec3f{
+ var c=vec3f(0);
+ for(var i=0;i<2;i++){
+  let d=rooms[i]-q;
   let d2=dot(d,d);
-  if(d2<900.&&material(vec3i(fixtures[i]))==8u){
-   let r=sqrt(max(.01,d2));let l=d/r;
-   let ndl=max(0.,dot(n,l));
-   if(ndl>.02){
-    color+=fixturesColor[i]*(70./(4.+d2))*ndl*visibility(q+n*.11,l,r);
-   }
+  if(d2>4400.||d.y<=0.){continue;}
+  let r=sqrt(max(.01,d2));let l=d/r;
+  let cone=smoothstep(.827,.969,dot(-l,normalize(aims[i])));
+  let facing=select(max(0.,dot(n,l)),.60,volume);
+  if(cone*facing>.025){
+   c+=roomsColor[i]*(1500./(580.+d2))*cone*facing*visibility(q+n*.14,l,r);
   }
  }
+ return c;
+}
+fn nearLights(q:vec3f,n:vec3f)->vec3f{
+ var color=roomLight(q,n,false);
  let beam=lampAt(q);
  if(beam.b>.015){
   let d=v.pod.xyz+podAxis()*.70-q;let r=max(.01,length(d));let l=d/r;
@@ -134,7 +142,8 @@ fn airFog(origin:vec3f,dir:vec3f,start:f32,end:f32)->vec4f{
   let pulse=.66+.34*sin(p.x*.094+sin(p.z*.11)*1.4+v.extra.y*.14)*cos(p.z*.081);
   let density=v.flight.w*(ground*.0075+layer*.009*pulse);
   let beam=lampAt(p);
-  var light=vec3f(.122,.21,.226)+vec3f(.11,.077,.047)*pow(max(0.,dot(dir,skyPower())),4.);
+  var light=vec3f(.122,.21,.226)+vec3f(.11,.077,.047)*pow(max(0.,dot(dir,skyPower())),4.)
+   +roomLight(p,vec3f(0),true)*.52;
   if(beam.b>.035){
    let d=v.pod.xyz+podAxis()*.70-p;let r=max(.01,length(d));
    light+=beam*visibility(p,d/r,r)*.53;
@@ -160,7 +169,7 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
    }
    let q1=origin+dir*b;
    m=material(vec3i(floor(q1)));
-   let tint=stone(m)*(.71+.22*sin(q1.y*1.3+q1.z*.07))+daylight(dir)*.09;
+   let tint=stone(m)*(.72+.15*sin(q1.y*.44+q1.z*.08))+daylight(dir)*.06;
    return mix(tint,daylight(dir),1.-exp(-.006*b));
   }
   last=t;t+=select(.8,1.65,t>10.);
@@ -184,9 +193,8 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
   let g=(-.55-v.eye.y)/rd.y;
   if(g>0.) {
    let q=(v.eye.xyz+rd*g).xz;
-   let edge=abs(fract(q/8.-.5)-.5);
-   let line=1.-smoothstep(.004,.025,min(edge.x,edge.y));
-   background=mix(sky,vec3f(.028,.048,.057)+line*vec3f(.025,.045,.05),exp(-g*.007));
+   let matte=vec3f(.035,.054,.060)+vec3f(.012,.02,.023)*exp(-length(q-v.size.xz*.5)*.012);
+   background=mix(sky,matte,exp(-g*.007));
   }
  }
  if(far<near){return display(background);}
@@ -219,8 +227,6 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
        let raised=m==0u;
        let base=p-vec3i(0,select(0,1,raised),0);
        let surface=raised||material(p+vec3i(0,1,0))==0u;
-       let bank=isBank(material(base+vec3i(1,0,0)))||isBank(material(base+vec3i(-1,0,0)))||
-         isBank(material(base+vec3i(0,0,1)))||isBank(material(base+vec3i(0,0,-1)));
        let fill=waterFill(select(m,below,raised));
        let coverage=smoothstep(.025,.48,fill);
        let still=f32(base.y)+fill;
@@ -230,8 +236,16 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
         var wt=clamp((still-rayStart.y)/ydir,t,nextT);
         for(var k=0;k<2;k++){
          let xz=(rayStart+rd*wt).xz;
-         wave=surfaceWave(xz)*select(1.,.15,bank)*coverage;
+         let uvCell=clamp(xz-vec2f(base.xz),vec2f(0),vec2f(1));
+         let damp=min(min(select(1.,uvCell.x,isBank(material(base-vec3i(1,0,0)))),
+                          select(1.,1.-uvCell.x,isBank(material(base+vec3i(1,0,0))))),
+                      min(select(1.,uvCell.y,isBank(material(base-vec3i(0,0,1)))),
+                          select(1.,1.-uvCell.y,isBank(material(base+vec3i(0,0,1))))));
+         let footprint=max(.001,wt*v.settings.w/res.y);
+         wave=surfaceWave(xz)*smoothstep(0.,.86,damp)*coverage;
+         wave=vec3f(wave.x,wave.yz*(1.-.75*smoothstep(.14,.58,footprint)));
          wave.x=max(wave.x,-fill+.005);
+         // A low fill cannot leak a detached crest into the next empty cell.
          if(fill<.83){wave.x=min(wave.x,1.-fill);}
          top=still+wave.x;
          wt=clamp((top-rayStart.y)/ydir,t,nextT);
@@ -252,14 +266,24 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
         if(atTop&&!refracted&&v.extra.z>.0&&coverage>.1){
           let f=.038+.962*pow(1.-clamp(dot(-rd,surfN),0.,1.),4.1);
           let refl=reflect(rd,surfN);
-          let foam=smoothstep(.20,.55,wave.x)*smoothstep(.11,.34,length(wave.yz))*.36;
+          let foam=smoothstep(.15,.28,wave.x)*smoothstep(.17,.32,length(wave.yz))*.20;
           let fres=clamp(f+.12*foam,0.,.94);
           let lampVector=v.pod.xyz-through;
           let lampLength=max(.01,length(lampVector));
           let glint=pow(max(0.,dot(refl,lampVector/lampLength)),44.)*select(0.,1.,v.pod.w>.5&&v.flight.z>.5);
           let mirror=reflectedScene(through+surfN*.13,refl)+vec3f(.20,.46,.61)*glint;
 
-          c+=tr*coverage*(mirror*fres+vec3f(.64,.85,.77)*foam*.65);
+          // Soft highlight from the room projectors, not a per-cell ripple tint.
+          var gloss=vec3f(0);
+          for(var i=0;i<2;i++){
+           let d=rooms[i]-through;let r=max(.01,length(d));let l=d/r;
+           let cone=smoothstep(.827,.969,dot(-l,normalize(aims[i])));
+           let lobe=pow(max(0.,dot(refl,l)),15.);
+           if(cone*lobe>.012&&r<66.){
+            gloss+=roomsColor[i]*(500./(580.+r*r))*cone*lobe*visibility(through+surfN*.16,l,r);
+           }
+          }
+          c+=tr*coverage*(mirror*fres+gloss+vec3f(.64,.85,.77)*foam*.65);
           tr*=1.-coverage*(fres+foam*.18);
           rd=normalize(mix(rd,refract(rd,surfN,1./1.333),.88*coverage));
           rayStart=through+rd*.008;
@@ -273,30 +297,21 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
         let depth=leave-enter;
         let extinction=select(vec3f(.128),vec3f(.235,.067,.047),v.extra.z>.0)*v.flight.w;
         let transmission=exp(-depth*extinction);
-        let shafts=.79+.21*exp(-wetDepth*.22)*sin(hit.x*.41+hit.z*.31+v.extra.y*.74);
         let point=rayStart+rd*((enter+leave)*.5);
         let beam=lampAt(point)*exp(-length(point-v.pod.xyz)*.045);
-        let scatter=mix(vec3f(.012,.093,.131),vec3f(.049,.32,.362),exp(-wetDepth*.13))*shafts+beam*.34;
+        let scatter=mix(vec3f(.012,.068,.099),vec3f(.038,.233,.273),exp(-wetDepth*.15))+beam*.34;
         c+=tr*scatter*(1.-transmission);tr*=transmission;wetDepth+=depth;
        }
      } else {
        var tint=stone(m);
        tint*=((.45+.65*max(dot(n,normalize(vec3f(-.4,1.,.48))),0.))*
-           (.8+.2*sin(f32(p.y)*1.29+f32(p.x)*.11+f32(p.z)*.07))*(.84+.31*salt));
+           (.93+.07*sin(f32(p.y)*.65+f32(p.x)*.082+f32(p.z)*.048))*(.94+.12*salt));
        let ax=u32(v.settings.x);
        if(p[ax]==i32(v.settings.y)-1&&n[ax]>.5){tint=mix(tint,vec3f(.66,.81,.75),.17);}
        if(v.cursor.x>=0.&&distance(vec3f(p)+.5,v.cursor.xyz)<=v.settings.z+.5){tint=mix(tint,vec3f(.78,1.,.66),.55);}
        let sideLit=vec3f(.073,.15,.19)*max(0.,dot(n,normalize(vec3f(.75,.32,-.57))));
        tint+=stone(m)*(sideLit+nearLights(hit,n));
        if(m==8u){tint=stone(m);}
-       if(wetDepth>0.&&v.extra.z>.0){
-        let u=hit.xz*.44;
-        let q=u+vec2f(sin(u.y*.62+v.extra.y*.29),cos(u.x*.71-v.extra.y*.31))*.71;
-        let p0=sin(q.x*1.84+q.y*1.31+v.extra.y*.52)+.39*sin(q.y*2.33-v.extra.y*.48);
-        let p1=cos(q.y*2.17-q.x*.81-v.extra.y*.64)+.32*cos(q.x*2.74+v.extra.y*.56);
-        let caustic=pow(max(0.,1.-abs(p0*p1)),7.)*exp(-wetDepth*.085);
-        tint+=vec3f(.045,.14,.105)*caustic;
-       }
        if(!airDone){let haze=airFog(rayStart,rd,near,t);c+=tr*haze.rgb;tr*=haze.a;airDone=true;}
        c+=tint*tr;tr=vec3f(0);break;
      }

@@ -21,6 +21,17 @@ bool inside(ivec3 p){
  return Axis==0?p.x<Slice:Axis==1?p.y<Slice:p.z<Slice;
 }
 uint material(ivec3 p){return inside(p)?texelFetch(Vox,p,0).r:0u;}
+vec3 roomLight(vec3 p,vec3 n,bool volume){
+ const vec3 rooms[2]=vec3[2](vec3(39,76,58),vec3(154,56,152));
+ const vec3 aims[2]=vec3[2](vec3(.24,-1.,.09),vec3(-.30,-1.,.18));
+ const vec3 hues[2]=vec3[2](vec3(1.,.69,.43),vec3(.41,.72,1.));
+ vec3 c=vec3(0.);
+ for(int i=0;i<2;i++){
+  vec3 d=rooms[i]-p;float d2=max(.01,dot(d,d));vec3 l=d*inversesqrt(d2);
+  if(d.y>0.&&d2<4400.)c+=hues[i]*(1500./(580.+d2))*smoothstep(.827,.969,dot(-l,normalize(aims[i])))*(volume?.6:max(0.,dot(n,l)));
+ }
+ return c;
+}
 float podRay(vec3 eye,vec3 rd){
  if(Pod.w<.5||(Axis==0?Pod.x:Axis==1?Pod.y:Pod.z)>=float(Slice))return 1e6;
  vec3 q=eye-Pod.xyz,right=vec3(-Flight.y,0.,Flight.x),ahead=vec3(Flight.x,0.,Flight.y);
@@ -49,10 +60,8 @@ void main(){
    float g=(-.55-Eye.y)/rd.y;
    if(g>0.){
      vec2 q=(Eye+rd*g).xz;
-     vec2 cell=abs(fract(q/8.-.5)-.5)/max(fwidth(q/8.),vec2(.001));
-     float grid=1.-min(1.,min(cell.x,cell.y));
      float fog=exp(-g*.007);
-     floorColor=mix(sky,(vec3(.028,.048,.057)+grid*vec3(.025,.045,.050)),fog);
+     floorColor=mix(sky,vec3(.035,.054,.060)+vec3(.012,.02,.023)*exp(-length(q-Size.xz*.5)*.012),fog);
    }
  }
  if(far<near){outColor=vec4(pow(clamp(floorColor,0.,1.),vec3(.90)),1);return;}
@@ -78,15 +87,15 @@ void main(){
    if(m!=0u){
      float grain=noise(p);
      vec3 shade=m==1u?vec3(.28,.32,.35):m==2u?vec3(.87,.56,.30):m==4u?vec3(.70,.37,.19):m==6u?vec3(.22,.27,.32):m==7u?vec3(.50,.37,.25):vec3(.14,.21,.24);
-     float stripe=.8+.2*sin(float(p.y)*1.29+float(p.x)*.11+float(p.z)*.07);
+     float stripe=.93+.07*sin(float(p.y)*.65+float(p.x)*.082+float(p.z)*.048);
      float light=.45+.65*max(dot(n,normalize(vec3(-.4,1.,.48))),0.);
      vec3 hit=Eye+rd*t;
      vec3 edges=abs(fract(hit)-.5);
      float bevel=1.-smoothstep(.39,.5,min(max(edges.x,edges.y),min(max(edges.y,edges.z),max(edges.x,edges.z))));
      bool cut=(Axis==0&&p.x==Slice-1&&n.x>.5)||(Axis==1&&p.y==Slice-1&&n.y>.5)||(Axis==2&&p.z==Slice-1&&n.z>.5);
-     shade*=light*stripe*(.84+.31*grain);
+     shade*=light*stripe*(.94+.12*grain);
      if(m==8u)shade=vec3(1.75,1.24,.72);
-     shade+=shade*podLamp(hit);
+     shade+=shade*(podLamp(hit)+roomLight(hit,n,false));
      if(cut)shade=mix(shade,vec3(.66,.81,.75),.15+bevel*.08);
      if(m>=16u){
        float top=float(p.y)+clamp(float(m-16u)/239.,.004,1.);
@@ -96,8 +105,8 @@ void main(){
        else if(hit.y>top)leave=t;
        if(leave>enter){
         float surface=material(p+ivec3(0,1,0))==0u?1.:0.;
-        float ripple=sin(hit.x*.76+hit.z*.49-Time*1.8)*.035*Optics;
-        vec3 water=mix(vec3(.018,.24,.32),vec3(.12,.56,.54),surface*.55+max(ripple,0.)*3.);
+        vec3 water=mix(vec3(.012,.17,.238),vec3(.064,.39,.41),surface*.46);
+        water+=roomLight(hit,vec3(0,1,0),false)*.13*surface;
         water+=podLamp(hit)*.27;
         float alpha=1.-exp(-(leave-enter)*.109*Flight.w-surface*.1);
         col+=water*tr*alpha;tr*=1.-alpha;
@@ -122,7 +131,7 @@ void main(){
  float span=max(0.,end-near);
  vec3 mid=Eye+rd*(near+span*.5);
  float fog=1.-exp(-span*Flight.w*.010*exp(-max(0.,mid.y-8.)*.08));
- col=mix(col,vec3(.12,.20,.22)+podLamp(mid)*.42,fog);
+ col=mix(col,vec3(.12,.20,.22)+podLamp(mid)*.42+roomLight(mid,vec3(0),true)*.38,fog);
 
  outColor=vec4(pow(clamp(col,0.,1.),vec3(.90)),1);
 }`;
