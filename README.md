@@ -17,8 +17,8 @@ Open **http://127.0.0.1:41877** on that computer. Node 20+; no dependencies to i
 
 ## Prototype architecture
 
-WebGPU raycasts the volume into the browser canvas; browsers without an adapter use WebGL 2 (`?gpu=off` forces it). The deterministic simulation is a JavaScript Web Worker with a 16-cell chunk activity mask. The wet shelf releases grains instead of deleting them, and every unedited move preserves the number of water cells. This is a cellular approximation, not pressure-accurate water or structural analysis. The same seed and commands at the same ticks replay identically.
+WebGPU raycasts the volume into the browser canvas; browsers without an adapter use WebGL 2 (`?gpu=off` forces it). A Web Worker runs a deterministic Blood/Wasm step with 16-cell sleeping chunks. `?sim=js` selects the original JavaScript path if you want a comparison. The wet shelf releases grains instead of deleting them, and every unedited move preserves the number of water cells. This is a cellular approximation, not pressure-accurate water or structural analysis. The same seed and commands at the same ticks replay identically.
 
 `npm test` covers sleeping chunks, closed and breached reservoir controls, cell-for-cell repeatability, conservation, diversion and manual edits. In the seeded comparison at tick 240, the east region held 1,228 water cells after the breach alone and 339 when the second outlet was opened first. The entire volume retained 14,894 water cells in both runs. These are fixture counts, not a performance benchmark.
 
-**Next:** qualify a Blood/Wasm kernel against this reference, then move the neighborhood update across the worker boundary in batches. Keep raycasting and solver timings separate. No network services or saved accounts are needed to play.
+**Build and compare:** [Blood/Wasm build and replay](blood/README.md). An additional control opens the spillway at tick 48 after erosion has begun and verifies exact JavaScript/Wasm state throughout the replay. No network services or saved accounts are needed to play.

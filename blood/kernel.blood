@@ -42,3 +42,139 @@ test "sand can trade places with water but water cannot displace sand" {
 test "wrong ABI length yields no counts" {
     assert water_zones([]) == 0
 }
+
+const W: i32 = 96
+const H: i32 = 64
+const D: i32 = 72
+const PLANE: i32 = 6144
+const CELLS: u64 = 442368
+const CHUNKS: u64 = 120
+
+fn chunk_id(x: i32, y: i32, z: i32) -> i32 {
+    (x >> 4) + (y >> 4) * 6 + (z >> 4) * 24
+}
+
+fn wake(mut next: [u8], x: i32, y: i32, z: i32) {
+    let cx = x >> 4
+    let cy = y >> 4
+    let cz = z >> 4
+    for dz: i32 in 0..3 {
+        let c = cz + dz - 1
+        if c < 0 || c >= 5 { continue }
+        for dy: i32 in 0..3 {
+            let b = cy + dy - 1
+            if b < 0 || b >= 4 { continue }
+            for dx: i32 in 0..3 {
+                let a = cx + dx - 1
+                if a >= 0 && a < 6 { next[(a + b * 6 + c * 24).to_u64()] = 1 }
+            }
+        }
+    }
+}
+
+@overflow(wrap)
+fn start_direction(x: i32, y: i32, z: i32, tick: u32, seed: u32) -> i32 {
+    let mixed = ((x + 1).to_u32() * 1597334677) ^ ((z + 1).to_u32() * 3812015801) ^ (seed + tick * 29)
+    ((mixed + y.to_u32()) & 3).to_i32()
+}
+
+@export("vox_step")
+pub fn vox_step(mut a: [u8], mut seen: [u32], mut wet: [u8], awake: [u8], mut next: [u8], tick: u32, seed: u32) -> u64 {
+    if a.len != CELLS || seen.len != CELLS || wet.len != CELLS || awake.len != CHUNKS || next.len != CHUNKS || tick == 0 {
+        return 0xffffffffffffffff
+    }
+    let active: u64 = 0
+    for i: u64 in 0..CHUNKS {
+        active = active + awake[i].to_u64()
+        next[i] = 0
+    }
+    let moved: u64 = 0
+    let eroded: u64 = 0
+    let dx = [1i32, -1, 0, 0]
+    let dz = [0i32, 0, 1, -1]
+    for y: i32 in 3..63 {
+        for zi: i32 in 1..71 {
+            let z = if (tick & 1) != 0 { D - 1 - zi } else { zi }
+            for xc: i32 in 0..6 {
+                let c = if (tick & 2) != 0 { 5 - xc } else { xc }
+                if awake[(c + (y >> 4) * 6 + (z >> 4) * 24).to_u64()] == 0 { continue }
+                let lo = if c == 0 { 1 } else { c * 16 }
+                let hi = if c == 5 { W - 1 } else { (c + 1) * 16 }
+                for q: i32 in lo..hi {
+                    let x = if (tick & 2) != 0 { hi + lo - 1 - q } else { q }
+                    let i = (x + y * W + z * PLANE).to_u64()
+                    let m = a[i]
+                    if seen[i] == tick || m < 2 || m >= 5 { continue }
+                    let down = i - 96
+                    let dm = a[down]
+                    if m == 4 {
+                        let contact = dm == 3 || a[i + 96] == 3
+                        let exposed = dm == 0 || dm == 3
+                        for k: u64 in 0..4 {
+                            let n = a[(i.to_i32() + dx[k] + dz[k] * PLANE).to_u64()]
+                            contact = contact || n == 3
+                            exposed = exposed || n == 0
+                        }
+                        if contact && exposed {
+                            wet[i] = wet[i] + 1
+                            if wet[i] >= 4 {
+                                a[i] = 2
+                                eroded = eroded + 1
+                                moved = moved + 1
+                                wet[i] = 0
+                            }
+                            wake(mut next, x, y, z)
+                        } else { wet[i] = 0 }
+                        continue
+                    }
+                    if dm == 0 || (m == 2 && dm == 3) {
+                        a[i] = dm
+                        a[down] = m
+                        seen[i] = tick
+                        seen[down] = tick
+                        moved = moved + 1
+                        wake(mut next, x, y, z)
+                        if chunk_id(x,y,z) != chunk_id(x,y-1,z) { wake(mut next,x,y-1,z) }
+                        continue
+                    }
+                    let horizontal: i32 = -1
+                    let order = start_direction(x,y,z,tick,seed)
+                    for k: i32 in 0..4 {
+                        let n = ((order + k) & 3).to_u64()
+                        let nx = x + dx[n]
+                        let nz = z + dz[n]
+                        if nx < 1 || nx >= W-1 || nz < 1 || nz >= D-1 { continue }
+                        let s = (i.to_i32() + dx[n] + dz[n] * PLANE).to_u64()
+                        let j = s - 96
+                        let sm = a[s]
+                        let jm = a[j]
+                        if (sm == 0 || (m == 2 && sm == 3)) && (jm == 0 || (m == 2 && jm == 3)) {
+                            a[i] = jm
+                            a[j] = m
+                            seen[i] = tick
+                            seen[j] = tick
+                            moved = moved + 1
+                            wake(mut next,x,y,z)
+                            if chunk_id(x,y,z) != chunk_id(nx,y-1,nz) { wake(mut next,nx,y-1,nz) }
+                            horizontal = -2
+                            break
+                        }
+                        if m == 3 && sm == 0 && horizontal == -1 && (tick.to_u64() + x.to_u64() + z.to_u64()) % 3 != 0 {
+                            horizontal = s.to_i32()
+                        }
+                    }
+                    if horizontal >= 0 {
+                        let j = horizontal.to_u64()
+                        a[i] = 0
+                        a[j] = m
+                        seen[i] = tick
+                        seen[j] = tick
+                        moved = moved + 1
+                        wake(mut next,x,y,z)
+                    }
+                }
+            }
+        }
+    }
+    moved | (eroded << 20) | (active << 40)
+}

@@ -29,11 +29,14 @@ try {
  }
  if(!render)render=makeRenderer(canvas);
  $('#backend').textContent=mode+' / worker simulation';
- worker=new Worker(new URL('./worker.js',import.meta.url),{type:'module'});
+ const workerURL=new URL('./worker.js',import.meta.url);
+ if(new URLSearchParams(location.search).get('sim')==='js')workerURL.searchParams.set('sim','js');
+ worker=new Worker(workerURL,{type:'module'});
  worker.onerror=e=>fail(e.message||'Worker failed');
  worker.onmessage=({data:m})=>{
    if(m.kind!=='state')return;
    stat=m.stat;cells=m.vox;render.upload(cells);dirty=true;
+   $('#backend').textContent=mode+' / '+stat.backend+' worker';
    $('#status').textContent=stat.running?'HILLSIDE ACTIVE':'TIME HELD';
    $('#tick').textContent=String(stat.tick).padStart(4,'0');
    $('#eroded').textContent=stat.eroded.toLocaleString();

@@ -1,10 +1,11 @@
-# Blood kernel spike (not the browser solver)
+# Blood/Wasm step
 
-Pinned compiler: Blood 0.0.23. This is the first small, freestanding ABI surface, kept out of the live worker until Wasm parity is demonstrated.
+The default worker uses a **single Wasm call per tick**. The same memory views hold the material plane, wet-age array, movement stamps, and the two chunk-wake masks. The JavaScript editor writes into those views directly; resetting copies in a new seed. Rendering still consumes separate snapshots. `?sim=js` forces the original implementation. If the module cannot load, the worker falls back to JavaScript and labels the active backend.
 
-- `vox_cell_down(material, below)` exposes the reference grid's vertical fall decision for loose sand and water.
-- `vox_water_zones(ptr, len)` takes the 96 × 64 × 72 byte plane and returns three 20-bit water counters in a u64: reservoir, east and south, from low to high bits. Invalid lengths return zero. When called from JavaScript, unpack the Wasm i64 as an unsigned BigInt.
+The checked-in freestanding module was built with **Blood 0.0.23**, **Clang 21.1.8** and **LLD 21.1.8**. To rebuild, make those tools available, set `BLOOD` to the compiler path if necessary, and run `npm run build:blood` from the repo root. No native executable is shipped in this repository.
 
-From this directory, run `blood check` and `blood test --engine vm`. To attempt the build, use `blood build vox.kernel.root --cdylib --target wasm32-unknown-unknown -o vox-kernel.wasm` with compatible Clang and wasm-ld available. On the initial Windows check, the compiler ran but linking was blocked by missing Clang. The browser still uses JavaScript for all live simulation and counters.
+- `vox_step` updates the full deterministic grid and returns moved-cell, erosion and active-chunk counts. It does not raise a runtime capability or invoke any host import.
+- `vox_cell_down` is the exported vertical decision witness. `vox_water_zones` packs the reservoir, east and south totals in three 20-bit fields. The independent JS water total is checked on replay.
+- `npm run test:wasm` runs 240 matched ticks per arm and checks per-tick movement counts plus **material bytes, wet ages, stamps and both wake masks** at multiple checkpoints. It also exercises edits while chunks are awake. A late spillway at tick 48, after 31 grains were freed, leaves 436 east-region water cells at tick 240 versus 1,228 with no diversion. Both retain 14,894 total water cells. That is region occupancy, not an instantaneous flow rate.
 
-Next carry the same fixture bytes through JavaScript and Wasm, compare all counters, and only then port a batched neighborhood update. Do not call across the Wasm boundary once per voxel.
+The step-only timer deliberately excludes the full-plane copy, tally, GPU upload and draw. Do not infer browser frame-rate gains from a Node replay. Dirty chunks and larger volume tests are separate follow-ups.

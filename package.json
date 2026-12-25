@@ -1,1 +1,11 @@
-{"name":"voxelsand-web","private":true,"type":"module","scripts":{"start":"node tools/serve.mjs","test":"node --test"}}
+{
+  "name": "voxelsand-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "test": "node --test",
+    "build:blood": "node tools/build-blood.mjs",
+    "test:wasm": "node tools/compare-blood.mjs"
+  }
+}
