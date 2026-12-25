@@ -1,6 +1,6 @@
-import {W,H,D,idx} from './sim.js';
+import {W,H,D,SPAWN,cellAt} from './world-size.js';
 const radius=.84;
-const launchPoint=[145,31.5,155];
+const launchPoint=SPAWN;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
 const solid=m=>m>0&&m<16;
 export function podFits(vox,pos,r=radius){
@@ -10,7 +10,7 @@ export function podFits(vox,pos,r=radius){
  for(let k=Math.floor(z-r);k<=Math.min(D-1,Math.floor(z+r));k++)
  for(let j=Math.max(0,Math.floor(y-r));j<=Math.min(H-1,Math.floor(y+r));j++)
  for(let i=Math.floor(x-r);i<=Math.min(W-1,Math.floor(x+r));i++){
-  if(!solid(vox[idx(i,j,k)]))continue;
+  if(!solid(cellAt(vox,i,j,k)))continue;
   if((x-clamp(x,i,i+1))**2+(y-clamp(y,j,j+1))**2+(z-clamp(z,k,k+1))**2<r*r)return false;
  }
  return true;
@@ -23,7 +23,7 @@ export function makePod(vox){
 }
 export function podWet(vox,[x,y,z]){
  if(!vox||y<0||y>=H||x<0||x>=W||z<0||z>=D)return false;
- const m=vox[idx(Math.floor(x),Math.floor(y),Math.floor(z))];
+ const m=cellAt(vox,Math.floor(x),Math.floor(y),Math.floor(z));
  return m>=16&&y%1<=Math.max(.004,(m-16)/239);
 }
 export function advancePod(pod,vox,vector,dt,boost=false){

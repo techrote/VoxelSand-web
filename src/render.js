@@ -1,5 +1,6 @@
 
-import {W,H,D,AIR} from './sim.js';
+import {W,H,D,CLASSIC,ATLAS,brickAtlas,cellAt,ORIGIN} from './world-size.js';
+const AIR=0;
 const vsrc=`#version 300 es
 const vec2 pts[3]=vec2[3](vec2(-1,-1),vec2(3,-1),vec2(-1,3));
 void main(){gl_Position=vec4(pts[gl_VertexID],0,1);}`;
@@ -8,7 +9,8 @@ precision highp float;
 precision highp int;
 precision highp usampler3D;
 out vec4 outColor;
-uniform usampler3D Vox;
+uniform usampler3D Vox,Pages;
+uniform vec4 Origin;
 uniform vec2 Res;
 uniform vec3 Eye,Right,Up,Forward,Cursor;
 uniform vec3 Size;
@@ -20,14 +22,21 @@ bool inside(ivec3 p){
  if(any(lessThan(p,ivec3(0)))||any(greaterThanEqual(vec3(p),Size)))return false;
  return Axis==0?p.x<Slice:Axis==1?p.y<Slice:p.z<Slice;
 }
-uint material(ivec3 p){return inside(p)?texelFetch(Vox,p,0).r:0u;}
+uint material(ivec3 p){
+ if(!inside(p))return 0u;
+ if(Origin.w<.5)return texelFetch(Vox,p,0).r;
+ uint page=texelFetch(Pages,p/16,0).r;
+ if(page==0u)return 0u;
+ int q=int(page-1u);
+ return texelFetch(Vox,16*ivec3(q%16,(q/16)%16,q/256)+(p%16),0).r;
+}
 vec3 roomLight(vec3 p,vec3 n,bool volume){
  const vec3 rooms[2]=vec3[2](vec3(39,76,58),vec3(154,56,152));
  const vec3 aims[2]=vec3[2](vec3(.24,-1.,.09),vec3(-.30,-1.,.18));
  const vec3 hues[2]=vec3[2](vec3(1.,.69,.43),vec3(.41,.72,1.));
  vec3 c=vec3(0.);
  for(int i=0;i<2;i++){
-  vec3 d=rooms[i]-p;float d2=max(.01,dot(d,d));vec3 l=d*inversesqrt(d2);
+  vec3 d=rooms[i]+Origin.xyz-p;float d2=max(.01,dot(d,d));vec3 l=d*inversesqrt(d2);
   if(d.y>0.&&d2<4400.)c+=hues[i]*(1500./(580.+d2))*smoothstep(.827,.969,dot(-l,normalize(aims[i])))*(volume?.6:max(0.,dot(n,l)));
  }
  return c;
@@ -78,8 +87,20 @@ void main(){
    else n=vec3(0,0,-stepDir.z);
  }
  vec3 col=vec3(0);float tr=1.;float actor=podRay(Eye,rd),end=far;
- for(int j=0;j<544;j++){
+ for(int j=0;j<3072;j++){
    if(t>far||tr<.015)break;
+   if(Origin.w>.5&&all(greaterThanEqual(p,ivec3(0)))&&all(lessThan(vec3(p),Size))&&texelFetch(Pages,p/16,0).r==0u){
+     vec3 edges=(vec3(p/16)*16.+max(sign(srd),0.)*16.-Eye)*inv;
+     float jump=min(edges.x,min(edges.y,edges.z));
+     if(actor>jump&&jump>t+.0002){
+      t=jump+.0015;p=ivec3(floor(Eye+rd*t));
+      side=(vec3(p)+max(sign(srd),0.)-Eye)*inv;
+      if(edges.x<=edges.y&&edges.x<=edges.z)n=vec3(-stepDir.x,0,0);
+      else if(edges.y<=edges.z)n=vec3(0,-stepDir.y,0);
+      else n=vec3(0,0,-stepDir.z);
+      continue;
+     }
+   }
    uint m=material(p);
    float edge=min(side.x,min(side.y,side.z));
    bool podHere=actor>=t-.003&&actor<=min(edge,far)&&(m==0u||m>=16u);
@@ -94,7 +115,13 @@ void main(){
      float bevel=1.-smoothstep(.39,.5,min(max(edges.x,edges.y),min(max(edges.y,edges.z),max(edges.x,edges.z))));
      bool cut=(Axis==0&&p.x==Slice-1&&n.x>.5)||(Axis==1&&p.y==Slice-1&&n.y>.5)||(Axis==2&&p.z==Slice-1&&n.z>.5);
      shade*=light*stripe*(.94+.12*grain);
-     if(m==8u)shade=vec3(1.75,1.24,.72);
+     if(m==8u)shade=vec3(.54,.47,.37)*light;
+     if(m==9u)shade=vec3(.63,.24,.16)*light;
+     if(m==10u)shade=vec3(.33,.65,.73);
+     if(m==11u)shade=vec3(.72,.40,.23)*light;
+     if(m==12u)shade=vec3(.52,.43,.70)*light;
+     if(m==13u)shade=vec3(.47,.73,.82)*light;
+     if(m==14u)shade=vec3(.12,.17,.20)*light;
      shade+=shade*(podLamp(hit)+roomLight(hit,n,false));
      if(cut)shade=mix(shade,vec3(.66,.81,.75),.15+bevel*.08);
      if(m>=16u){
@@ -111,6 +138,9 @@ void main(){
         float alpha=1.-exp(-(leave-enter)*.109*Flight.w-surface*.1);
         col+=water*tr*alpha;tr*=1.-alpha;
        }
+     }else if(m==10u){
+       float a=1.-exp(-max(.004,nextT-t)*.082);
+       col+=shade*tr*a;tr*=1.-a;
      }else{
        if(Cursor.x>=0.&&length(vec3(p)+.5-Cursor)<=Brush+.5)shade=mix(shade,vec3(.78,1.,.66),.55);
        col+=shade*tr;tr=0.;end=t;break;
@@ -159,7 +189,7 @@ export function pick(cells,cam,nx,ny,width,height,axis,slice){
  for(let t=lo+.005;t<hi;t+=.24){
    const p=add(cam.eye,scale(d,t)).map(Math.floor);
    if(p.some((q,a)=>q<0||q>=(a===axis?slice:size[a])))continue;
-   if(cells[p[0]+p[1]*W+p[2]*W*H]!==AIR)return {p,last};
+   if(cellAt(cells,p[0],p[1],p[2])!==AIR)return {p,last};
    last=p;
  }
  return null;
@@ -176,14 +206,23 @@ export function makeRenderer(canvas){
  gl.linkProgram(program);
  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));
  gl.useProgram(program);
- const u={};for(const n of ['Vox','Res','Eye','Right','Up','Forward','Size','Cursor','Axis','Slice','Brush','Time','Zoom','Optics','Pod','Flight'])u[n]=gl.getUniformLocation(program,n);
- const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_3D,tex);
+ const u={};for(const n of ['Vox','Pages','Origin','Res','Eye','Right','Up','Forward','Size','Cursor','Axis','Slice','Brush','Time','Zoom','Optics','Pod','Flight'])u[n]=gl.getUniformLocation(program,n);
+ const layout=brickAtlas(),tex=gl.createTexture(),pageTex=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_3D,tex);
  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
- gl.texStorage3D(gl.TEXTURE_3D,1,gl.R8UI,W,H,D);
+ gl.texStorage3D(gl.TEXTURE_3D,1,gl.R8UI,...(CLASSIC?[W,H,D]:ATLAS));
  for(const f of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_3D,f,gl.NEAREST);
- gl.uniform1i(u.Vox,0);gl.uniform3f(u.Size,W,H,D);
+ gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_3D,pageTex);
+ gl.texStorage3D(gl.TEXTURE_3D,1,gl.R32UI,...(CLASSIC?[1,1,1]:layout.dims));
+ for(const f of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_3D,f,gl.NEAREST);
+ gl.uniform1i(u.Vox,0);gl.uniform1i(u.Pages,1);gl.uniform4f(u.Origin,...ORIGIN,CLASSIC?0:1);gl.uniform3f(u.Size,W,H,D);
+ gl.activeTexture(gl.TEXTURE0);
  return {
   upload(a){gl.texSubImage3D(gl.TEXTURE_3D,0,0,0,0,W,H,D,gl.RED_INTEGER,gl.UNSIGNED_BYTE,a);},
+  uploadBricks(packets,reset){
+   gl.activeTexture(gl.TEXTURE0);
+   const table=layout.change(packets,reset,(origin,bytes)=>gl.texSubImage3D(gl.TEXTURE_3D,0,...origin,16,16,16,gl.RED_INTEGER,gl.UNSIGNED_BYTE,bytes));
+   if(table){gl.activeTexture(gl.TEXTURE1);gl.texSubImage3D(gl.TEXTURE_3D,0,0,0,0,...layout.dims,gl.RED_INTEGER,gl.UNSIGNED_INT,layout.pages);gl.activeTexture(gl.TEXTURE0);}
+  },
   draw(cam,axis,slice,cursor,brush,time,optics=true,scene={}){
    const rect=canvas.getBoundingClientRect(),density=Math.min(devicePixelRatio,1.25,900/rect.width);
    const w=Math.max(1,Math.round(rect.width*density)),h=Math.max(1,Math.round(rect.height*density));

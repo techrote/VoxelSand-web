@@ -1,16 +1,17 @@
 import {WAVE_SIDE,makeWaveSpectrum} from './spectrum.js';
 
-import {W,H,D} from './sim.js';
+import {W,H,D,CLASSIC,ORIGIN,ATLAS,brickAtlas} from './world-size.js';
 const code=`
 struct View {
  size:vec4f, eye:vec4f, right:vec4f, up:vec4f, forward:vec4f,
  cursor:vec4f, settings:vec4f, extra:vec4f,
- pod:vec4f, flight:vec4f, air:vec4f
+ pod:vec4f, flight:vec4f, air:vec4f, origin:vec4f
 }
 @group(0) @binding(0) var<uniform> v:View;
 @group(0) @binding(1) var voxel:texture_3d<u32>;
 @group(0) @binding(2) var spectral:texture_2d<f32>;
 @group(0) @binding(3) var waveSampler:sampler;
+@group(0) @binding(4) var pages:texture_3d<u32>;
 @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
  let vtx=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));
  return vec4f(vtx[i],0,1);
@@ -19,7 +20,11 @@ fn material(p:vec3i)->u32 {
  let extent=vec3i(v.size.xyz);
  if(any(p<vec3i(0))||any(p>=extent)){return 0u;}
  if(p[u32(v.settings.x)]>=i32(v.settings.y)){return 0u;}
- return textureLoad(voxel,p,0).r;
+ if(v.origin.w<.5){return textureLoad(voxel,p,0).r;}
+ let page=textureLoad(pages,p/16,0).r;
+ if(page==0u){return 0u;}
+ let u=i32(page-1u);
+ return textureLoad(voxel,16*vec3i(u%16,(u/16)%16,u/256)+(p%16),0).r;
 }
 fn display(c:vec3f)->vec4f{return vec4f(pow(clamp(c,vec3f(0),vec3f(1)),vec3f(.9)),1);}
 // Inverse FFT tile: signed displacement and two height derivatives.
@@ -37,7 +42,13 @@ fn stone(m:u32)->vec3f{
  if(m==2u){return vec3f(.87,.56,.30);}
  if(m==4u){return vec3f(.70,.37,.19);}
  if(m==6u){return vec3f(.22,.27,.32);}
- if(m==8u){return vec3f(1.8,1.28,.71);}
+ if(m==8u){return vec3f(.54,.47,.37);}
+ if(m==9u){return vec3f(.63,.24,.16);}
+ if(m==10u){return vec3f(.33,.65,.73);}
+ if(m==11u){return vec3f(.72,.40,.23);}
+ if(m==12u){return vec3f(.52,.43,.70);}
+ if(m==13u){return vec3f(.47,.73,.82);}
+ if(m==14u){return vec3f(.12,.17,.20);}
  if(m==7u){return vec3f(.50,.37,.25);}
  return vec3f(.14,.21,.24);
 }
@@ -78,7 +89,7 @@ fn visibility(p:vec3f,d:vec3f,length:f32)->f32{
 fn roomLight(q:vec3f,n:vec3f,volume:bool)->vec3f{
  var c=vec3f(0);
  for(var i=0;i<2;i++){
-  let d=rooms[i]-q;
+  let d=rooms[i]+v.origin.xyz-q;
   let d2=dot(d,d);
   if(d2>4400.||d.y<=0.){continue;}
   let r=sqrt(max(.01,d2));let l=d/r;
@@ -212,8 +223,25 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
  var c=vec3f(0);var tr=vec3f(1);var refracted=false;var wetDepth=0.;
  var airDone=v.air.x>.5;var actor=podHit(rayStart,rd);
 
- for(var j=0;j<560;j++){
+ for(var j=0;j<3072;j++){
    if(t>far||max(tr.r,max(tr.g,tr.b))<.014){break;}
+   if(v.origin.w>.5&&all(p>=vec3i(0))&&all(p<vec3i(v.size.xyz))){
+    let block=p/16;
+    let aboveWater=block.y>0&&textureLoad(pages,block-vec3i(0,1,0),0).r!=0u;
+    if(textureLoad(pages,block,0).r==0u&&!aboveWater){
+     let edge=(vec3f(block)*16.+max(sign(sd),vec3f(0))*16.-rayStart)*inv;
+     let at=min(edge.x,min(edge.y,edge.z));
+     if(actor.d>at&&at>t+.0002){
+      t=at+.0015;
+      p=vec3i(floor(rayStart+rd*t));
+      side=(vec3f(p)+max(sign(sd),vec3f(0))-rayStart)*inv;
+      if(edge.x<=edge.y&&edge.x<=edge.z){n=vec3f(-f32(ds.x),0,0);}
+      else if(edge.y<=edge.z){n=vec3f(0,-f32(ds.y),0);}
+      else{n=vec3f(0,0,-f32(ds.z));}
+      continue;
+     }
+    }
+   }
    let m=material(p);
    let boundary=min(side.x,min(side.y,side.z));
    let actorHere=actor.d>=t-.005&&actor.d<=min(boundary,far)&&!isBank(m);
@@ -276,7 +304,7 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
           // Soft highlight from the room projectors, not a per-cell ripple tint.
           var gloss=vec3f(0);
           for(var i=0;i<2;i++){
-           let d=rooms[i]-through;let r=max(.01,length(d));let l=d/r;
+           let d=rooms[i]+v.origin.xyz-through;let r=max(.01,length(d));let l=d/r;
            let cone=smoothstep(.827,.969,dot(-l,normalize(aims[i])));
            let lobe=pow(max(0.,dot(refl,l)),15.);
            if(cone*lobe>.012&&r<66.){
@@ -302,6 +330,10 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
         let scatter=mix(vec3f(.012,.068,.099),vec3f(.038,.233,.273),exp(-wetDepth*.15))+beam*.34;
         c+=tr*scatter*(1.-transmission);tr*=transmission;wetDepth+=depth;
        }
+     } else if(m==10u){
+       let sheen=.023+.064*pow(1.-clamp(abs(dot(n,rd)),0.,1.),3.);
+       c+=tr*vec3f(.40,.69,.75)*sheen;
+       tr*=exp(-max(.004,nextT-t)*vec3f(.16,.048,.027));
      } else {
        var tint=stone(m);
        tint*=((.45+.65*max(dot(n,normalize(vec3f(-.4,1.,.48))),0.))*
@@ -311,7 +343,10 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
        if(v.cursor.x>=0.&&distance(vec3f(p)+.5,v.cursor.xyz)<=v.settings.z+.5){tint=mix(tint,vec3f(.78,1.,.66),.55);}
        let sideLit=vec3f(.073,.15,.19)*max(0.,dot(n,normalize(vec3f(.75,.32,-.57))));
        tint+=stone(m)*(sideLit+nearLights(hit,n));
-       if(m==8u){tint=stone(m);}
+       if(m==11u||m==12u||m==13u){
+        let polish=pow(max(0.,dot(reflect(rd,n),skyPower())),select(18.,31.,m==11u));
+        tint+=daylight(reflect(rd,n))*polish*select(.24,.37,m==11u);
+       }
        if(!airDone){let haze=airFog(rayStart,rd,near,t);c+=tr*haze.rgb;tr*=haze.a;airDone=true;}
        c+=tint*tr;tr=vec3f(0);break;
      }
@@ -343,18 +378,24 @@ export async function makeGpuRenderer(canvas,onLoss){
  const context=canvas.getContext('webgpu');
  if(!context)throw new Error('WebGPU canvas unavailable');
  context.configure({device,format:fmt,alphaMode:'opaque'});
- const tex=device.createTexture({dimension:'3d',size:[W,H,D],format:'r8uint',
+ const layout=brickAtlas();
+ const tex=device.createTexture({dimension:'3d',size:CLASSIC?[W,H,D]:ATLAS,format:'r8uint',
+   usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
+ const pageTex=device.createTexture({dimension:'3d',size:CLASSIC?[1,1,1]:layout.dims,format:'r32uint',
    usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
  const field=makeWaveSpectrum(),wave=device.createTexture({size:[WAVE_SIDE,WAVE_SIDE],format:'rgba8unorm',
    usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
  const sampler=device.createSampler({magFilter:'linear',minFilter:'linear',addressModeU:'repeat',addressModeV:'repeat'});
- const uniform=device.createBuffer({size:176,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+ const uniform=device.createBuffer({size:192,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
  const bind=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
    {binding:0,resource:{buffer:uniform}},{binding:1,resource:tex.createView({dimension:'3d'})},
-   {binding:2,resource:wave.createView()},{binding:3,resource:sampler}]});
- const values=new Float32Array(44);
+   {binding:2,resource:wave.createView()},{binding:3,resource:sampler},{binding:4,resource:pageTex.createView({dimension:"3d"})}]});
+ const values=new Float32Array(48);
  let pending=null,busy=false,lastWave=-1;
- return {upload(a){pending=a;},
+ return {upload(a){pending=a;},uploadBricks(packets,reset){
+  const changed=layout.change(packets,reset,(origin,bytes)=>device.queue.writeTexture({texture:tex,origin},bytes,{bytesPerRow:16,rowsPerImage:16},[16,16,16]));
+  if(changed)device.queue.writeTexture({texture:pageTex},layout.pages,{bytesPerRow:layout.dims[0]*4,rowsPerImage:layout.dims[1]},layout.dims);
+ },
  draw(cam,axis,slice,cursor,brush,time,optics=true,scene={}){
   if(busy)return false;
   if(optics&&(lastWave<0||Math.abs(time-lastWave)>=1/30)){
@@ -374,6 +415,7 @@ export async function makeGpuRenderer(canvas,onLoss){
   values.set(pod?[...pod.pos,1]:[0,0,0,0],32);
   values.set([pod?.heading[0]??0,pod?.heading[1]??-1,scene.lamp?1:0,scene.fog??1.65],36);
   values[40]=scene.submerged?1:0;
+  values.set([...ORIGIN,CLASSIC?0:1],44);
   device.queue.writeBuffer(uniform,0,values);
   const cmd=device.createCommandEncoder();
   const pass=cmd.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),

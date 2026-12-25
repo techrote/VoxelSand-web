@@ -19,6 +19,13 @@ Click **Pilot survey pod** or press **P** to fly above the deep basin. Use **WAS
 
 **L** toggles the pod's optional searchlight, off by default. Fixed warm and cool projectors above the basins cast directional light down through the room mist. **Volume density** adjusts both low-lying quarry mist and water extinction. The pod is a separate player object, so steering it does not advance or perturb the liquid solver.
 
+## Atlas Quarry
+Default Q-04 is a single 768 x 448 x 768 world (264,241,152 addressable voxels, 4x the previous length on each axis). Its landmarks include the original Split Basin, copper spires and elevated glass bridges, the quartz vault, ice gardens, and a summit cistern with an independently diggable spillgate. The view buttons jump the camera, not the world or its simulation.
+
+Brush materials now include gravel (falls, with less sideways rolling than sand), clay (slowly erodes under sustained water contact), translucent glass (blocks water), copper, quartz, ice and basalt. Copper, quartz, ice and basalt are static building materials; there is no phase-change solver. The survey pod still collides with and can navigate the live terrain.
+
+CPU storage uses sparse 16-cubed bricks, with water and wet-age arrays allocated only where needed. Neighboring bricks exchange water and falling grains on the same grid. The worker sends changed bricks to a paged WebGPU/WebGL 2 texture, and the renderer skips empty regions along the ray. The new large world uses the sparse JavaScript solver. The original dense Blood/Wasm comparison scene remains selectable with `?map=classic`; append `&sim=js` there for the original matched JS reference. The old fixed-size Wasm kernel does not run the expanded world.
+
 ## Water and optics
 
 Water carries **0–255 units of fill per cell**, rather than moving an all-or-nothing block. Gravity, downhill transfer and local head differences drive conservative liquid exchanges through three substeps per tick. Sand takes one step per tick, exchanges with liquid while falling, and wet exposed shelf cells can loosen. This is an arcade cellular solver, not continuum fluid mechanics. Its default is Blood/Wasm with a deterministic JavaScript reference (`?sim=js`).

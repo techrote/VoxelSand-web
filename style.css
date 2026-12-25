@@ -21,3 +21,5 @@ button,select{font:600 .82rem system-ui,sans-serif;border:1px solid #3a525c;colo
 
 .pilot-stage{position:absolute;z-index:2;top:10px;right:10px;background:#d9a36a;color:#211811;padding:0 .9rem;border-color:#eec597}.pilot-stage[aria-pressed=true]{background:#183337;color:#a9dfc5}
 @media(max-width:570px){.pilot-stage{top:46px;min-height:32px}}
+
+[data-mega][hidden]{display:none!important}.tools button{min-width:0}.tools button[data-mega]{border-left:3px solid var(--chip,#607780)}.tools [data-tool=gravel]{--chip:#8c7b63}.tools [data-tool=clay]{--chip:#ac5841}.tools [data-tool=glass]{--chip:#73b6c4}.tools [data-tool=copper]{--chip:#ba754e}.tools [data-tool=quartz]{--chip:#a990cf}.tools [data-tool=ice]{--chip:#91c4d6}.tools [data-tool=basalt]{--chip:#394a51}
