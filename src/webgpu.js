@@ -4,7 +4,8 @@ import {W,H,D} from './sim.js';
 const code=`
 struct View {
  size:vec4f, eye:vec4f, right:vec4f, up:vec4f, forward:vec4f,
- cursor:vec4f, settings:vec4f, extra:vec4f
+ cursor:vec4f, settings:vec4f, extra:vec4f,
+ pod:vec4f, flight:vec4f, air:vec4f
 }
 @group(0) @binding(0) var<uniform> v:View;
 @group(0) @binding(1) var voxel:texture_3d<u32>;
@@ -33,6 +34,7 @@ fn stone(m:u32)->vec3f{
  if(m==2u){return vec3f(.87,.56,.30);}
  if(m==4u){return vec3f(.70,.37,.19);}
  if(m==6u){return vec3f(.22,.27,.32);}
+ if(m==8u){return vec3f(1.8,1.28,.71);}
  if(m==7u){return vec3f(.50,.37,.25);}
  return vec3f(.14,.21,.24);
 }
@@ -44,9 +46,109 @@ fn daylight(d:vec3f)->vec3f{
  let bands=smoothstep(.28,.80,sin(d.x*8.+d.y*23.)*.55+sin(d.z*17.-d.y*14.)*.45);
  return haze+vec3f(.23,.25,.20)*bands*(1.-k)+glint*vec3f(1.4,1.09,.72);
 }
+const fixtures=array<vec3f,3>(vec3f(47.5,52.5,65.5),vec3f(168.5,30.5,154.5),vec3f(126.5,23.5,151.5));
+const fixturesColor=array<vec3f,3>(vec3f(1.,.57,.23),vec3f(1.,.51,.21),vec3f(.20,.84,1.));
+fn skyPower()->vec3f{return normalize(vec3f(-.42,.67,.61));}
+fn podAxis()->vec3f{return vec3f(v.flight.x,0.,v.flight.y);}
+fn podRight()->vec3f{return vec3f(-v.flight.y,0.,v.flight.x);}
+fn lampAt(q:vec3f)->vec3f{
+ if(v.pod.w<.5||v.flight.z<.5){return vec3f(0);}
+ let origin=v.pod.xyz+podAxis()*.70+vec3f(0,.06,0);
+ let d=q-origin;
+ let r2=dot(d,d);
+ if(r2>2100.){return vec3f(0);}
+ let r=sqrt(max(r2,.01));
+ let angle=dot(d/r,normalize(podAxis()+vec3f(0,-.28,0)));
+ let cone=smoothstep(.72,.945,angle);
+ return vec3f(.64,.88,1.)*(cone*115./(5.+r2))*exp(-r*.017);
+}
+fn visibility(p:vec3f,d:vec3f,length:f32)->f32{
+ var t=max(.45,length*.025);
+ for(var i=0;i<9;i++){
+  if(t>=length-.52){break;}
+  if(isBank(material(vec3i(floor(p+d*t))))){return 0.;}
+  t+=max(.72,t*.42);
+ }
+ return 1.;
+}
+fn nearLights(q:vec3f,n:vec3f)->vec3f{
+ var color=vec3f(0);
+ for(var i=0;i<3;i++){
+  let d=fixtures[i]-q;
+  let d2=dot(d,d);
+  if(d2<900.&&material(vec3i(fixtures[i]))==8u){
+   let r=sqrt(max(.01,d2));let l=d/r;
+   let ndl=max(0.,dot(n,l));
+   if(ndl>.02){
+    color+=fixturesColor[i]*(70./(4.+d2))*ndl*visibility(q+n*.11,l,r);
+   }
+  }
+ }
+ let beam=lampAt(q);
+ if(beam.b>.015){
+  let d=v.pod.xyz+podAxis()*.70-q;let r=max(.01,length(d));let l=d/r;
+  color+=beam*max(.0,dot(n,l))*visibility(q+n*.13,l,r);
+ }
+ return color;
+}
+struct PodHit { d:f32, color:vec3f }
+fn podHit(origin:vec3f,dir:vec3f)->PodHit{
+ var out=PodHit(1.e6,vec3f(0));
+ if(v.pod.w<.5||v.pod[u32(v.settings.x)]>=v.settings.y){return out;}
+ let q=origin-v.pod.xyz;
+ let flight=podAxis();let right=podRight();
+ let near=-dot(q,dir);
+ if(near<-.95||dot(q+dir*max(near,0.),q+dir*max(near,0.))>1.22){return out;}
+ let o=vec3f(dot(q,right),q.y,dot(q,flight));
+ let r=vec3f(dot(dir,right),dir.y,dot(dir,flight));
+ let centers=array<vec3f,6>(vec3f(0),vec3f(0,.23,.10),vec3f(-.60,-.07,-.12),vec3f(.60,-.07,-.12),vec3f(0,.03,.735),vec3f(0,.04,-.67));
+ let sizes=array<vec3f,6>(vec3f(.54,.365,.82),vec3f(.38,.29,.405),vec3f(.18,.19,.49),vec3f(.18,.19,.49),vec3f(.23,.155,.13),vec3f(.27,.17,.14));
+ let colors=array<vec3f,6>(vec3f(1.,.40,.075),vec3f(.062,.28,.33),vec3f(.09,.13,.16),vec3f(.09,.13,.16),vec3f(.58,.79,.83),vec3f(.32,.11,.04));
+ for(var j=0;j<6;j++){
+  let scale=sizes[j];let oc=(o-centers[j])/scale;let rr=r/scale;
+  let qa=dot(rr,rr);let qb=dot(oc,rr);let cc=dot(oc,oc)-1.;let h=qb*qb-qa*cc;
+  if(h<0.){continue;}
+  let t=(-qb-sqrt(h))/qa;
+  if(t<.015||t>=out.d){continue;}
+  let local=o+r*t;let nn=normalize((local-centers[j])/(scale*scale));
+  let n=normalize(right*nn.x+vec3f(0,nn.y,0)+flight*nn.z);
+  let sheen=pow(max(0.,dot(reflect(dir,n),skyPower())),28.);
+  let hull=select(1.,.30,j==0&&abs(local.y+.08)<.055);
+  var c=colors[j]*hull*(.47+.66*max(0.,dot(n,skyPower())))+daylight(reflect(dir,n))*(.15+sheen*.51);
+  if(j==4&&v.flight.z>.5){c=vec3f(1.25,1.8,2.1);}
+  if(j==5){c+=vec3f(.85,.34,.12);}
+  if((j==2||j==3)&&local.z<-.43){c+=vec3f(.11,.52,.56);}
+  out=PodHit(t,c);
+ }
+ return out;
+}
+fn airFog(origin:vec3f,dir:vec3f,start:f32,end:f32)->vec4f{
+ let span=max(0.,end-start);
+ if(span<.04){return vec4f(0.,0.,0.,1.);}
+ var tr=1.;var c=vec3f(0);
+ let ds=span/7.;
+ for(var i=0;i<7;i++){
+  let p=origin+dir*(start+(f32(i)+.5)*ds);
+  let ground=exp(-max(0.,p.y-5.)*.075);
+  let layer=exp(-abs(p.y-14.-2.4*sin(p.x*.095+p.z*.084))*.30);
+  let pulse=.66+.34*sin(p.x*.094+sin(p.z*.11)*1.4+v.extra.y*.14)*cos(p.z*.081);
+  let density=v.flight.w*(ground*.0075+layer*.009*pulse);
+  let beam=lampAt(p);
+  var light=vec3f(.122,.21,.226)+vec3f(.11,.077,.047)*pow(max(0.,dot(dir,skyPower())),4.);
+  if(beam.b>.035){
+   let d=v.pod.xyz+podAxis()*.70-p;let r=max(.01,length(d));
+   light+=beam*visibility(p,d/r,r)*.53;
+  }
+  let transmit=exp(-density*ds);
+  c+=tr*light*(1.-transmit);tr*=transmit;
+ }
+ return vec4f(c,tr);
+}
 fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
+ let actor=podHit(origin,dir);
  var t=.42;var last=0.;
  for(var j=0;j<22;j++){
+  if(actor.d<t){return actor.color;}
   let q=origin+dir*t;
   if(any(q<vec3f(0))||any(q>=v.size.xyz)){break;}
   var m=material(vec3i(floor(q)));
@@ -58,11 +160,12 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
    }
    let q1=origin+dir*b;
    m=material(vec3i(floor(q1)));
-   let tint=stone(m)*(.66+.21*sin(q1.y*1.3+q1.z*.07));
+   let tint=stone(m)*(.71+.22*sin(q1.y*1.3+q1.z*.07))+daylight(dir)*.09;
    return mix(tint,daylight(dir),1.-exp(-.006*b));
   }
   last=t;t+=select(.8,1.65,t>10.);
  }
+ if(actor.d<70.){return actor.color;}
  return daylight(dir);
 }
 @fragment fn fs(@builtin(position) fc:vec4f)->@location(0) vec4f {
@@ -70,7 +173,7 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
  let uv=vec2f(2.*fc.x-res.x,res.y-2.*fc.y)/res.y;
  var rd=normalize(v.forward.xyz+v.settings.w*(v.right.xyz*uv.x+v.up.xyz*uv.y));
  var rayStart=v.eye.xyz;
- let sky=mix(vec3f(.045,.072,.092),vec3f(.013,.020,.031),clamp(uv.y*.5+.53,0.,1.));
+ let sky=mix(vec3f(.033,.075,.099),daylight(rd)*.25,clamp(1.-abs(rd.y),0.,1.));
  var sd=select(vec3f(-1),vec3f(1),rd>=vec3f(0))*max(abs(rd),vec3f(.000001));
  var inv=1./sd;
  let a=-v.eye.xyz*inv;let b=(v.size.xyz-v.eye.xyz)*inv;
@@ -99,10 +202,14 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
   else{n=vec3f(0,0,-f32(ds.z));}
  }
  var c=vec3f(0);var tr=vec3f(1);var refracted=false;var wetDepth=0.;
+ var airDone=v.air.x>.5;var actor=podHit(rayStart,rd);
+
  for(var j=0;j<560;j++){
    if(t>far||max(tr.r,max(tr.g,tr.b))<.014){break;}
    let m=material(p);
-   let nextT=min(side.x,min(side.y,side.z));
+   let boundary=min(side.x,min(side.y,side.z));
+   let actorHere=actor.d>=t-.005&&actor.d<=min(boundary,far)&&!isBank(m);
+   let nextT=select(boundary,actor.d,actorHere);
    var below=0u;
    if(m==0u&&v.extra.z>.0&&p.y>0&&rd.y<.30){below=material(p-vec3i(0,1,0));}
    if(m!=0u||below>=215u) {
@@ -135,15 +242,23 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
        else if(rd.y>.0001){leave=min(nextT,(top-rayStart.y)/rd.y);}
        else if(hit.y>top){leave=t;}
        if(leave>enter){
+        if(!airDone){
+         let haze=airFog(rayStart,rd,near,enter);
+         c+=tr*haze.rgb;tr*=haze.a;airDone=true;
+        }
         let surfN=normalize(vec3f(-wave.y,1.,-wave.z));
         let through=rayStart+rd*enter;
         let atTop=surface&&rd.y<-.04&&abs(through.y-top)<.055;
         if(atTop&&!refracted&&v.extra.z>.0&&coverage>.1){
-          let f=.0204+.9796*pow(1.-clamp(dot(-rd,surfN),0.,1.),5.);
+          let f=.038+.962*pow(1.-clamp(dot(-rd,surfN),0.,1.),4.1);
           let refl=reflect(rd,surfN);
           let foam=smoothstep(.20,.55,wave.x)*smoothstep(.11,.34,length(wave.yz))*.36;
           let fres=clamp(f+.12*foam,0.,.94);
-          let mirror=reflectedScene(through+surfN*.13,refl);
+          let lampVector=v.pod.xyz-through;
+          let lampLength=max(.01,length(lampVector));
+          let glint=pow(max(0.,dot(refl,lampVector/lampLength)),44.)*select(0.,1.,v.pod.w>.5&&v.flight.z>.5);
+          let mirror=reflectedScene(through+surfN*.13,refl)+vec3f(.20,.46,.61)*glint;
+
           c+=tr*coverage*(mirror*fres+vec3f(.64,.85,.77)*foam*.65);
           tr*=1.-coverage*(fres+foam*.18);
           rd=normalize(mix(rd,refract(rd,surfN,1./1.333),.88*coverage));
@@ -153,13 +268,15 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
           let bounds=max(-rayStart*inv,(v.size.xyz-rayStart)*inv);
           far=min(bounds.x,min(bounds.y,bounds.z));
           p=vec3i(floor(rayStart));side=(vec3f(p)+max(sign(sd),vec3f(0))-rayStart)*inv;
-          t=0.;refracted=true;continue;
+          t=0.;refracted=true;actor=podHit(rayStart,rd);continue;
         }
         let depth=leave-enter;
-        let extinction=select(vec3f(.128),vec3f(.30,.090,.059),v.extra.z>.0);
+        let extinction=select(vec3f(.128),vec3f(.235,.067,.047),v.extra.z>.0)*v.flight.w;
         let transmission=exp(-depth*extinction);
         let shafts=.79+.21*exp(-wetDepth*.22)*sin(hit.x*.41+hit.z*.31+v.extra.y*.74);
-        let scatter=mix(vec3f(.015,.14,.18),vec3f(.048,.41,.40),exp(-wetDepth*.13))*shafts;
+        let point=rayStart+rd*((enter+leave)*.5);
+        let beam=lampAt(point)*exp(-length(point-v.pod.xyz)*.045);
+        let scatter=mix(vec3f(.012,.093,.131),vec3f(.049,.32,.362),exp(-wetDepth*.13))*shafts+beam*.34;
         c+=tr*scatter*(1.-transmission);tr*=transmission;wetDepth+=depth;
        }
      } else {
@@ -169,6 +286,9 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
        let ax=u32(v.settings.x);
        if(p[ax]==i32(v.settings.y)-1&&n[ax]>.5){tint=mix(tint,vec3f(.66,.81,.75),.17);}
        if(v.cursor.x>=0.&&distance(vec3f(p)+.5,v.cursor.xyz)<=v.settings.z+.5){tint=mix(tint,vec3f(.78,1.,.66),.55);}
+       let sideLit=vec3f(.073,.15,.19)*max(0.,dot(n,normalize(vec3f(.75,.32,-.57))));
+       tint+=stone(m)*(sideLit+nearLights(hit,n));
+       if(m==8u){tint=stone(m);}
        if(wetDepth>0.&&v.extra.z>.0){
         let u=hit.xz*.44;
         let q=u+vec2f(sin(u.y*.62+v.extra.y*.29),cos(u.x*.71-v.extra.y*.31))*.71;
@@ -177,13 +297,19 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
         let caustic=pow(max(0.,1.-abs(p0*p1)),7.)*exp(-wetDepth*.085);
         tint+=vec3f(.045,.14,.105)*caustic;
        }
+       if(!airDone){let haze=airFog(rayStart,rd,near,t);c+=tr*haze.rgb;tr*=haze.a;airDone=true;}
        c+=tint*tr;tr=vec3f(0);break;
      }
+   }
+   if(actorHere){
+    if(!airDone){let haze=airFog(rayStart,rd,near,actor.d);c+=tr*haze.rgb;tr*=haze.a;}
+    return display(c+tr*actor.color);
    }
    if(side.x<side.y&&side.x<side.z){t=side.x;side.x+=delta.x;p.x+=ds.x;n=vec3f(-f32(ds.x),0,0);}
    else if(side.y<side.z){t=side.y;side.y+=delta.y;p.y+=ds.y;n=vec3f(0,-f32(ds.y),0);}
    else{t=side.z;side.z+=delta.z;p.z+=ds.z;n=vec3f(0,0,-f32(ds.z));}
  }
+ if(!airDone&&wetDepth==0.){let haze=airFog(rayStart,rd,near,far);c+=tr*haze.rgb;tr*=haze.a;}
  return display(c+background*tr);
 }`;
 export async function makeGpuRenderer(canvas,onLoss){
@@ -207,14 +333,14 @@ export async function makeGpuRenderer(canvas,onLoss){
  const field=makeWaveSpectrum(),wave=device.createTexture({size:[WAVE_SIDE,WAVE_SIDE],format:'rgba8unorm',
    usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
  const sampler=device.createSampler({magFilter:'linear',minFilter:'linear',addressModeU:'repeat',addressModeV:'repeat'});
- const uniform=device.createBuffer({size:128,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+ const uniform=device.createBuffer({size:176,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
  const bind=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
    {binding:0,resource:{buffer:uniform}},{binding:1,resource:tex.createView({dimension:'3d'})},
    {binding:2,resource:wave.createView()},{binding:3,resource:sampler}]});
- const values=new Float32Array(32);
+ const values=new Float32Array(44);
  let pending=null,busy=false,lastWave=-1;
  return {upload(a){pending=a;},
- draw(cam,axis,slice,cursor,brush,time,optics=true){
+ draw(cam,axis,slice,cursor,brush,time,optics=true,scene={}){
   if(busy)return false;
   if(optics&&(lastWave<0||Math.abs(time-lastWave)>=1/30)){
    device.queue.writeTexture({texture:wave},field.sample(time),{bytesPerRow:4*WAVE_SIDE},[WAVE_SIDE,WAVE_SIDE]);
@@ -229,6 +355,10 @@ export async function makeGpuRenderer(canvas,onLoss){
   if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
   values.set([W,H,D,w]);values.set(cam.eye,4);values.set(cam.right,8);values.set(cam.up,12);values.set(cam.forward,16);
   values.set(cursor?cursor.map(q=>q+.5):[-1,-1,-1],20);values.set([axis,slice,brush,cam.zoom],24);values.set([h,time,optics?1:0],28);
+  const pod=scene.pod;
+  values.set(pod?[...pod.pos,1]:[0,0,0,0],32);
+  values.set([pod?.heading[0]??0,pod?.heading[1]??-1,scene.lamp?1:0,scene.fog??1.65],36);
+  values[40]=scene.submerged?1:0;
   device.queue.writeBuffer(uniform,0,values);
   const cmd=device.createCommandEncoder();
   const pass=cmd.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),

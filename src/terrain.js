@@ -1,5 +1,5 @@
 export const W=192,H=112,D=192;
-export const AIR=0,ROCK=1,SAND=2,WATER=3,PACKED=4,BED=5,SLATE=6,ORE=7;
+export const AIR=0,ROCK=1,SAND=2,WATER=3,PACKED=4,BED=5,SLATE=6,ORE=7,LAMP=8;
 export const idx=(x,y,z)=>x+y*W+z*W*H;
 const h=(x,z,seed)=>((Math.imul(x+1,1597334677)^Math.imul(z+1,3812015801)^seed)>>>0);
 export const CUTS={
@@ -92,5 +92,8 @@ export function createTerrain(seed){
  for(let x=122;x<169;x+=12)box(x,29,178,x+3,38,181,ROCK);
  // One excavatable sill between the deep quarry and the braided south valley.
  box(132,14,136,143,29,139,ORE);
+ // Static light fixtures are real, removable voxels. Light sources share
+ // these exact cell centres in the renderer.
+ for(const [x,y,z] of [[47,52,65],[168,30,154],[126,23,151]])solid(x,y,z,LAMP);
  return {cells,water};
 }

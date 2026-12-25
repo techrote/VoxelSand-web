@@ -14,12 +14,28 @@ uniform vec3 Eye,Right,Up,Forward,Cursor;
 uniform vec3 Size;
 uniform int Axis,Slice;
 uniform float Brush,Time,Zoom,Optics;
+uniform vec4 Pod,Flight;
 float noise(ivec3 p){return fract(sin(dot(vec3(p),vec3(41.73,91.07,12.13)))*43758.5453);}
 bool inside(ivec3 p){
  if(any(lessThan(p,ivec3(0)))||any(greaterThanEqual(vec3(p),Size)))return false;
  return Axis==0?p.x<Slice:Axis==1?p.y<Slice:p.z<Slice;
 }
 uint material(ivec3 p){return inside(p)?texelFetch(Vox,p,0).r:0u;}
+float podRay(vec3 eye,vec3 rd){
+ if(Pod.w<.5||(Axis==0?Pod.x:Axis==1?Pod.y:Pod.z)>=float(Slice))return 1e6;
+ vec3 q=eye-Pod.xyz,right=vec3(-Flight.y,0.,Flight.x),ahead=vec3(Flight.x,0.,Flight.y);
+ vec3 o=vec3(dot(q,right),q.y,dot(q,ahead))/vec3(.74,.38,.82);
+ vec3 d=vec3(dot(rd,right),rd.y,dot(rd,ahead))/vec3(.74,.38,.82);
+ float b=dot(o,d),a=dot(d,d),det=b*b-a*(dot(o,o)-1.);
+ return det>0.?max(0.,(-b-sqrt(det))/a):1e6;
+}
+vec3 podLamp(vec3 q){
+ if(Pod.w<.5||Flight.z<.5)return vec3(0.);
+ vec3 ahead=vec3(Flight.x,0.,Flight.y);
+ vec3 d=q-Pod.xyz-ahead*.7;
+ float d2=max(.02,dot(d,d)),s=smoothstep(.72,.945,dot(d*inversesqrt(d2),normalize(ahead+vec3(0.,-.28,0.))));
+ return vec3(.64,.88,1.)*115./(5.+d2)*s*exp(-sqrt(d2)*.035);
+}
 void main(){
  vec2 uv=(gl_FragCoord.xy*2.-Res)/Res.y;
  vec3 rd=normalize(Forward+Zoom*(Right*uv.x+Up*uv.y));
@@ -52,11 +68,13 @@ void main(){
    else if(lo.y>=lo.z)n=vec3(0,-stepDir.y,0);
    else n=vec3(0,0,-stepDir.z);
  }
- vec3 col=vec3(0);float tr=1.;
+ vec3 col=vec3(0);float tr=1.;float actor=podRay(Eye,rd),end=far;
  for(int j=0;j<544;j++){
    if(t>far||tr<.015)break;
    uint m=material(p);
-   float nextT=min(side.x,min(side.y,side.z));
+   float edge=min(side.x,min(side.y,side.z));
+   bool podHere=actor>=t-.003&&actor<=min(edge,far)&&(m==0u||m>=16u);
+   float nextT=podHere?actor:edge;
    if(m!=0u){
      float grain=noise(p);
      vec3 shade=m==1u?vec3(.28,.32,.35):m==2u?vec3(.87,.56,.30):m==4u?vec3(.70,.37,.19):m==6u?vec3(.22,.27,.32):m==7u?vec3(.50,.37,.25):vec3(.14,.21,.24);
@@ -67,6 +85,8 @@ void main(){
      float bevel=1.-smoothstep(.39,.5,min(max(edges.x,edges.y),min(max(edges.y,edges.z),max(edges.x,edges.z))));
      bool cut=(Axis==0&&p.x==Slice-1&&n.x>.5)||(Axis==1&&p.y==Slice-1&&n.y>.5)||(Axis==2&&p.z==Slice-1&&n.z>.5);
      shade*=light*stripe*(.84+.31*grain);
+     if(m==8u)shade=vec3(1.75,1.24,.72);
+     shade+=shade*podLamp(hit);
      if(cut)shade=mix(shade,vec3(.66,.81,.75),.15+bevel*.08);
      if(m>=16u){
        float top=float(p.y)+clamp(float(m-16u)/239.,.004,1.);
@@ -78,19 +98,32 @@ void main(){
         float surface=material(p+ivec3(0,1,0))==0u?1.:0.;
         float ripple=sin(hit.x*.76+hit.z*.49-Time*1.8)*.035*Optics;
         vec3 water=mix(vec3(.018,.24,.32),vec3(.12,.56,.54),surface*.55+max(ripple,0.)*3.);
-        float alpha=1.-exp(-(leave-enter)*.15-surface*.1);
+        water+=podLamp(hit)*.27;
+        float alpha=1.-exp(-(leave-enter)*.109*Flight.w-surface*.1);
         col+=water*tr*alpha;tr*=1.-alpha;
        }
      }else{
        if(Cursor.x>=0.&&length(vec3(p)+.5-Cursor)<=Brush+.5)shade=mix(shade,vec3(.78,1.,.66),.55);
-       col+=shade*tr;tr=0.;break;
+       col+=shade*tr;tr=0.;end=t;break;
      }
+   }
+   if(podHere){
+     vec3 hit=Eye+rd*actor,norm=normalize(hit-Pod.xyz),fwd=vec3(Flight.x,0.,Flight.y);
+     vec3 paint=norm.y>.45?vec3(.052,.25,.30):vec3(.95,.38,.088);
+     if(dot(norm,fwd)>.68&&Flight.z>.5)paint=vec3(1.,1.5,1.68);
+     col+=tr*paint*(.53+.66*max(0.,dot(norm,normalize(vec3(-.42,.67,.61)))));
+     tr=0.;end=actor;break;
    }
    if(side.x<side.y&&side.x<side.z){t=side.x;side.x+=delta.x;p.x+=stepDir.x;n=vec3(-stepDir.x,0,0);}
    else if(side.y<side.z){t=side.y;side.y+=delta.y;p.y+=stepDir.y;n=vec3(0,-stepDir.y,0);}
    else{t=side.z;side.z+=delta.z;p.z+=stepDir.z;n=vec3(0,0,-stepDir.z);}
  }
  col+=floorColor*tr;
+ float span=max(0.,end-near);
+ vec3 mid=Eye+rd*(near+span*.5);
+ float fog=1.-exp(-span*Flight.w*.010*exp(-max(0.,mid.y-8.)*.08));
+ col=mix(col,vec3(.12,.20,.22)+podLamp(mid)*.42,fog);
+
  outColor=vec4(pow(clamp(col,0.,1.),vec3(.90)),1);
 }`;
 const add=(a,b)=>a.map((q,i)=>q+b[i]);
@@ -134,7 +167,7 @@ export function makeRenderer(canvas){
  gl.linkProgram(program);
  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));
  gl.useProgram(program);
- const u={};for(const n of ['Vox','Res','Eye','Right','Up','Forward','Size','Cursor','Axis','Slice','Brush','Time','Zoom','Optics'])u[n]=gl.getUniformLocation(program,n);
+ const u={};for(const n of ['Vox','Res','Eye','Right','Up','Forward','Size','Cursor','Axis','Slice','Brush','Time','Zoom','Optics','Pod','Flight'])u[n]=gl.getUniformLocation(program,n);
  const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_3D,tex);
  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
  gl.texStorage3D(gl.TEXTURE_3D,1,gl.R8UI,W,H,D);
@@ -142,7 +175,7 @@ export function makeRenderer(canvas){
  gl.uniform1i(u.Vox,0);gl.uniform3f(u.Size,W,H,D);
  return {
   upload(a){gl.texSubImage3D(gl.TEXTURE_3D,0,0,0,0,W,H,D,gl.RED_INTEGER,gl.UNSIGNED_BYTE,a);},
-  draw(cam,axis,slice,cursor,brush,time,optics=true){
+  draw(cam,axis,slice,cursor,brush,time,optics=true,scene={}){
    const rect=canvas.getBoundingClientRect(),density=Math.min(devicePixelRatio,1.25,900/rect.width);
    const w=Math.max(1,Math.round(rect.width*density)),h=Math.max(1,Math.round(rect.height*density));
    if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
@@ -151,6 +184,9 @@ export function makeRenderer(canvas){
    for(const k of ['eye','right','up','forward'])gl.uniform3fv(u[k[0].toUpperCase()+k.slice(1)],cam[k]);
    gl.uniform3fv(u.Cursor,cursor?cursor.map(x=>x+.5):[-1,-1,-1]);
    gl.uniform1i(u.Axis,axis);gl.uniform1i(u.Slice,slice);gl.uniform1f(u.Brush,brush);gl.uniform1f(u.Time,time);gl.uniform1f(u.Zoom,cam.zoom);gl.uniform1f(u.Optics,optics?1:0);
+   const p=scene.pod;
+   gl.uniform4fv(u.Pod,p?[...p.pos,1]:[0,0,0,0]);
+   gl.uniform4f(u.Flight,p?.heading[0]??0,p?.heading[1]??-1,scene.lamp?1:0,scene.fog??1.65);
    gl.drawArrays(gl.TRIANGLES,0,3);
   }
  };

@@ -1,3 +1,4 @@
+import {makePod,advancePod,podCameraRange,podWet} from './pod.js';
 import {W,H,D,AIR,SAND,WATER,ROCK} from './sim.js';
 import {makeGpuRenderer} from './webgpu.js';
 import {makeRenderer,camera,pick} from './render.js';
@@ -6,13 +7,15 @@ const toolList=[...document.querySelectorAll('[data-tool]')];
 const mat=[AIR,SAND,WATER,ROCK];
 const dim=[W,H,D],axisNames=['X','Y','Z'];
 const home=[W*.47,13,D*.48];
-const held=new Set(),pointers=new Map();
+const held=new Set(),touch=new Map(),pointers=new Map();
+let pilot=false,pod=null,lamp=true,fog=1.65,orbitDistance=14,previousReadout=0;
 const moves=new Set(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']);
 let yaw=.63,pitch=.60,zoom=325,axis=2,slice=D,tool=0,cursor=null,cam,focus=[...home],pinch=null,lastFrame=0;
 const clamp=(x,min,max)=>Math.max(min,Math.min(max,x));
 const range=()=>Math.min(1300,Math.max(325,325*1.25/(canvas.clientWidth/Math.max(canvas.clientHeight,1))));
 const moveFocus=(right,up,dx,dy)=>{focus=focus.map((x,i)=>x+right[i]*dx+up[i]*dy);cursor=null;dirty=true;};
 function zoomAt(value,x,y){
+ if(pilot){orbitDistance=clamp(value,3.8,68);dirty=true;return;}
  const r=canvas.getBoundingClientRect(),c=camera(yaw,pitch,zoom,focus),next=clamp(value,1.8,1600);
  const change=(zoom-next)*c.zoom/Math.max(1,r.height);
  moveFocus(c.right,c.up,change*(2*(x-r.left)-r.width),change*(r.height-2*(y-r.top)));
@@ -28,12 +31,15 @@ function setSlice(n){
 }
 function onKey(e){
  if(['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName)||e.metaKey||e.ctrlKey||e.altKey)return;
+ if(pilot&&(e.code==='ShiftLeft'||e.code==='ShiftRight'))held.add(e.code);
  if(moves.has(e.code)){e.preventDefault();held.add(e.code);return;}
  if(e.repeat)return;
+ if(e.code==='KeyP'){e.preventDefault();$('#pilot').click();return;}
+ if(e.code==='KeyL'){$('#lamp').click();return;}
  if(e.code==='Home'){e.preventDefault();$('#whole').click();return;}
  if(e.code==='Space'&&(!e.target?.matches?.('button:focus-visible')||e.target.id==='run')){e.preventDefault();command('run');}
  if(e.key==='b'||e.key==='B')command('breach');
- if(e.key==='r'||e.key==='R')command('reset');
+ if(e.key==='r'||e.key==='R')$('#reset').click();
  if('1234'.includes(e.key)&&e.key.length===1)setTool(Number(e.key)-1);
 }
 try {
@@ -61,12 +67,35 @@ try {
    $('#run').textContent=stat.running?'Pause':'Play';
    $('#work').textContent=stat.active+' awake chunks'+(Number.isFinite(stat.ms)?' / '+stat.ms.toFixed(1)+' ms last step':'');
  };
- for(const id of ['run','step','reset','breach','divert','lower','basin'])$('#'+id).onclick=()=>command(id);
+ for(const id of ['run','step','breach','divert','lower','basin'])$('#'+id).onclick=()=>command(id);
+ $('#reset').onclick=()=>{if(pod)pod=makePod(null);command('reset');dirty=true;};
+ function fly(on){
+  if(on&&!cells)return;
+  pilot=on;held.clear();touch.clear();cursor=null;dirty=true;
+  $('#pilot').textContent=on?'Leave pod':'Pilot survey pod';
+  $('#pilot').setAttribute('aria-pressed',String(on));
+  $('#pod-hud').hidden=!on;$('#flight-pad').hidden=!on;
+  $('#camera-keys').hidden=on;
+  if(on){
+   pod??=makePod(cells);pod.vel.fill(0);axis=2;$('#axis').value=2;$('#slice').max=D;setSlice(D);
+   yaw=.37;pitch=.29;orbitDistance=14;
+   focus=[pod.pos[0],pod.pos[1]+.42,pod.pos[2]];zoom=orbitDistance;
+  }
+ }
+ $('#pilot').onclick=()=>fly(!pilot);
+ $('#recover').onclick=()=>{if(!cells)return;pod=makePod(cells);fly(true);};
+ $('#lamp').onchange=e=>{lamp=e.target.checked;dirty=true;};
+ $('#fog').oninput=e=>{fog=Number(e.target.value);$('#fogVal').textContent=fog.toFixed(1)+'×';dirty=true;};
+ document.querySelectorAll('[data-flight]').forEach(b=>{
+   b.onpointerdown=e=>{b.setPointerCapture(e.pointerId);touch.set(e.pointerId,b.dataset.flight);e.preventDefault();};
+   b.onpointerup=b.onpointercancel=b.onlostpointercapture=e=>touch.delete(e.pointerId);
+ });
  toolList.forEach((b,i)=>b.onclick=()=>setTool(i));
  $('#radius').oninput=()=>{$('#radiusVal').textContent=$('#radius').value;dirty=true;};
  $('#axis').onchange=e=>{axis=Number(e.target.value);$('#slice').max=dim[axis];setSlice(dim[axis]);};
  $('#slice').oninput=e=>setSlice(Number(e.target.value));
  function viewZ(depth,yaw0,pitch0,zoom0,center){
+  if(pilot)fly(false);
   axis=2;$('#axis').value=2;$('#slice').max=D;setSlice(depth);
   yaw=yaw0;pitch=pitch0;zoom=zoom0;focus=[...(center??home)];dirty=true;
  }
@@ -80,11 +109,11 @@ try {
  $('#pan').onchange=e=>canvas.classList.toggle('pan-mode',e.target.checked);
  window.addEventListener('keydown',onKey);
  window.addEventListener('keyup',e=>held.delete(e.code));
- window.addEventListener('blur',()=>{held.clear();});
+ window.addEventListener('blur',()=>{held.clear();touch.clear();});
  function point(e){
    if(!cells)return null;
    const r=canvas.getBoundingClientRect();
-   return pick(cells,camera(yaw,pitch,zoom,focus),e.clientX-r.left,e.clientY-r.top,r.width,r.height,axis,slice);
+   return pick(cells,cam??camera(yaw,pitch,zoom,focus),e.clientX-r.left,e.clientY-r.top,r.width,r.height,axis,slice);
  }
  const pair=()=>[...pointers.values()].slice(0,2);
  const spread=([a,b])=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(3,Math.hypot(a.x-b.x,a.y-b.y))});
@@ -93,7 +122,7 @@ try {
    canvas.setPointerCapture(e.pointerId);
    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
    if(pointers.size===1)start={x:e.clientX,y:e.clientY,id:e.pointerId,drag:false,
-     pan:e.button===1||e.shiftKey||$('#pan').checked,edit:e.button===0&&!e.shiftKey&&!$('#pan').checked};
+     pan:!pilot&&(e.button===1||e.shiftKey||$('#pan').checked),edit:!pilot&&e.button===0&&!e.shiftKey&&!$('#pan').checked};
    else {start=null;pinch=spread(pair());}
    e.preventDefault();
  });
@@ -102,8 +131,8 @@ try {
    if(old)pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
    if(pinch&&pointers.size>=2&&old){
     const next=spread(pair()),c=camera(yaw,pitch,zoom,focus),u=2*zoom*c.zoom/Math.max(1,canvas.clientHeight);
-    moveFocus(c.right,c.up,(pinch.x-next.x)*u,(next.y-pinch.y)*u);
-    zoomAt(zoom*pinch.d/next.d,next.x,next.y);pinch=next;return;
+    if(!pilot)moveFocus(c.right,c.up,(pinch.x-next.x)*u,(next.y-pinch.y)*u);
+    zoomAt((pilot?orbitDistance:zoom)*pinch.d/next.d,next.x,next.y);pinch=next;return;
    }
    if(start?.id===e.pointerId&&old){
     const dx=e.clientX-old.x,dy=e.clientY-old.y;
@@ -114,7 +143,7 @@ try {
      return;
     }
    }
-   if(e.pointerType==='mouse')cursor=point(e)?.p??null;
+   if(!pilot&&e.pointerType==='mouse')cursor=point(e)?.p??null;
    dirty=true;
  });
  function endPointer(e,cancel){
@@ -136,22 +165,42 @@ try {
  canvas.addEventListener('auxclick',e=>e.preventDefault());
  canvas.addEventListener('wheel',e=>{
    e.preventDefault();const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1);
-   zoomAt(zoom*Math.exp(clamp(pixels,-180,180)*.0025),e.clientX,e.clientY);
+   zoomAt((pilot?orbitDistance:zoom)*Math.exp(clamp(pixels,-180,180)*.0025),e.clientX,e.clientY);
  },{passive:false});
  new ResizeObserver(()=>{dirty=true;}).observe(canvas);
  function frame(at){
-  const dt=Math.min(.05,(at-(lastFrame||at))/1000);lastFrame=at;
-  if(held.size){
-    const k=(...keys)=>keys.some(x=>held.has(x))?1:0;
+  const dt=Math.min(.12,(at-(lastFrame||at))/1000);lastFrame=at;
+  if(pilot||held.size){
+    const tap=[...touch.values()];
+    const k=(...keys)=>keys.some(x=>held.has(x)||tap.includes(x))?1:0;
     const x=k('KeyD','ArrowRight')-k('KeyA','ArrowLeft'),z=k('KeyW','ArrowUp')-k('KeyS','ArrowDown'),y=k('KeyE')-k('KeyQ');
-    const speed=clamp(zoom*.63,8,210)*dt/Math.max(1,Math.hypot(x,y,z));
     const right=[Math.cos(yaw),0,-Math.sin(yaw)],forward=[-Math.sin(yaw),0,-Math.cos(yaw)];
-    moveFocus(right,forward,x*speed,z*speed);focus[1]+=y*speed;
+    if(pilot){
+     if(advancePod(pod,cells,[right[0]*x+forward[0]*z,y,right[2]*x+forward[2]*z],dt,
+          held.has('ShiftLeft')||held.has('ShiftRight')))dirty=true;
+     const followDistance=Math.max(3.5,orbitDistance*(pod.wet?.64:1));
+     if(dirty||Math.abs(zoom-followDistance)>.10){
+      focus=[pod.pos[0],pod.pos[1]+.42,pod.pos[2]];
+      const safe=podCameraRange(cells,pod,yaw,pitch,followDistance);
+      const next=safe<zoom?safe:Math.min(safe,zoom+Math.max(.12,(safe-zoom)*.25));
+      if(Math.abs(next-zoom)>.001)dirty=true;
+      zoom=next;
+     }
+     if(at-previousReadout>96){
+      previousReadout=at;
+      $('#pod-medium').textContent=pod.wet?'SUBMERGED':'AIRBORNE';
+      $('#pod-pos').textContent=pod.pos.map(v=>v.toFixed(1)).join(' / ');
+      $('#pod-speed').textContent=Math.hypot(...pod.vel).toFixed(1)+' v/s';
+     }
+    }else{
+     const speed=clamp(zoom*.63,8,210)*dt/Math.max(1,Math.hypot(x,y,z));
+     moveFocus(right,forward,x*speed,z*speed);focus[1]+=y*speed;
+    }
   }
   if(stat.running)visualTime+=dt;
   if(cells&&(dirty||(stat.running&&at-previous>30))){
    cam=camera(yaw,pitch,zoom,focus);
-   if(render.draw(cam,axis,slice,cursor,Number($('#radius').value),visualTime,optics)!==false){dirty=false;previous=at;}
+   if(render.draw(cam,axis,slice,cursor,Number($('#radius').value),visualTime,optics,{pod,lamp,fog,submerged:podWet(cells,cam.eye)})!==false){dirty=false;previous=at;}
   }
   requestAnimationFrame(frame);
  }

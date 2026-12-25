@@ -12,3 +12,12 @@ button,select{font:600 .82rem system-ui,sans-serif;border:1px solid #3a525c;colo
 .optics input{accent-color:var(--mint)}
 
 .transport{margin-bottom:8px}.stage canvas.pan-mode{cursor:grab}.stage canvas:active{cursor:grabbing}.keys{max-width:calc(100% - 20px)}
+
+[hidden]{display:none!important}
+.pod-hud,.flight-pad{position:absolute;z-index:1}.pod-hud{left:10px;bottom:10px;padding:.65rem .8rem;background:#0a1d23ed;border:1px solid #4e766f;color:#badecb;pointer-events:none;font:600 .72rem/1.55 ui-monospace,monospace}.pod-hud b{color:#ffbc7f}.pod-hud output{margin-right:.65rem;letter-spacing:.04em}.pod-hud div{font-size:.62rem;color:#a0b5b4}
+.flight-pad{display:none;bottom:10px;left:10px;right:10px;justify-content:space-between;touch-action:none}.flight-pad button{min-width:36px;padding:4px 6px;touch-action:none;background:#18323de8}
+@media(pointer:coarse),(max-width:650px){.flight-pad{display:flex}.pod-hud{bottom:57px}.pod-hud div{display:none}}
+@media(min-width:851px){.stage{height:clamp(560px,76vh,800px)}}
+
+.pilot-stage{position:absolute;z-index:2;top:10px;right:10px;background:#d9a36a;color:#211811;padding:0 .9rem;border-color:#eec597}.pilot-stage[aria-pressed=true]{background:#183337;color:#a9dfc5}
+@media(max-width:570px){.pilot-stage{top:46px;min-height:32px}}
