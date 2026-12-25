@@ -15,9 +15,16 @@ Open **http://127.0.0.1:41877** on that computer. Node 20+; no dependencies to i
 
 ## Survey pod
 
-Click **Pilot survey pod** or press **P** to fly above the deep basin. Use **WASD** or the arrows to steer relative to the camera, **Q/E** to dive/rise, and **Shift** for more thrust. Drag to orbit the pod and scroll to change chase distance. Touch screens have hold-to-fly buttons. The pod collides with the live voxel terrain, can fly through newly excavated openings, and gains drag in water. Its camera retracts against solid banks. **Recover at deep basin** returns the pod to the buoy without editing terrain or resetting the simulation.
+Click **Pilot survey pod** or press **P** to fly above the deep basin. Use **WASD** or the arrows to steer relative to the camera, **Q/E** to dive/rise, and **Shift** to use the rechargeable jet, and **Space** to brake. Drag to orbit the pod and scroll to change chase distance. Touch screens have hold-to-fly buttons. The pod collides with the live voxel terrain, can fly through newly excavated openings, and gains drag in water. Its camera retracts against solid banks. **Recover at deep basin** returns the pod to the buoy without editing terrain or resetting the simulation.
 
 **L** toggles the pod's optional searchlight, off by default. Fixed warm and cool projectors above the basins cast directional light down through the room mist. **Volume density** adjusts both low-lying quarry mist and water extinction. The pod is a separate player object, so steering it does not advance or perturb the liquid solver.
+
+## Gatecrash · timed pod trial
+From Atlas Quarry choose **Play Gatecrash**. **WASD** thrust, **Q/E** dive/rise, **Shift** hold to jet, **Space** airbrake. The pod carries speed, banks under lateral input and rebounds off rock. Jet charge refills after release; braking recharges it faster. **L** still toggles the optional lamp.
+
+Dive to the amber valve and press **F**. That opens the same editable quarry floodgate and starts the live water simulation. Take the submerged opening or climb directly over the rim, then skim the low gate, bank right, climb through the lift ring, and cut left into extraction. Wall impacts add 0.65 seconds each; Gold needs a clean under-gate run below 12 seconds. The displayed best saves to this browser. **R** resets the trial, and **Exit Gatecrash** restores the exact previous sandbox state without erasing your edits.
+
+The core game direction is short flood-control stunt runs: change the terrain to open a line, commit to a fast approach, then decide whether to spend the remaining jet on the exit or on a recovery. Next candidates are the summit spill for vertical momentum and the ice gardens for timed drainage/route choice, not longer empty travel between beacons.
 
 ## Atlas Quarry
 Default Q-04 is a single 768 x 448 x 768 world (264,241,152 addressable voxels, 4x the previous length on each axis). Its landmarks include the original Split Basin, copper spires and elevated glass bridges, the quartz vault, ice gardens, and a summit cistern with an independently diggable spillgate. The view buttons jump the camera, not the world or its simulation.

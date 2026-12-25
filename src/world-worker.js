@@ -1,10 +1,31 @@
-import {makeWorld,brush,cut,step,changes,totals} from './mega-world.js';
-let w=makeWorld(),running=false,frame=0,stat={tick:0,active:0,eroded:0};
-function publish(reset=false,send=true){
+import {makeWorld,brush,cut,step,changes,totals,addTrialFrames} from './mega-world.js';
+import {FRAMES} from './gate-run.js';
+const blank=()=>({tick:0,active:0,eroded:0});
+let w=makeWorld(),running=false,frame=0,stat=blank(),mission=0,parked=null,gateOpen=false;
+function publish(reset=false,send=true,extra={}){
  const bricks=send?changes(w):null;
- postMessage({kind:'state',bricks,reset,stat:{...stat,...totals(w),running,backend:'Sparse JS'}},bricks?.flatMap(p=>p.data?[p.data.buffer]:[])??[]);
+ postMessage({kind:'state',bricks,reset,mission,...extra,stat:{...stat,...totals(w),running,backend:'Sparse JS'}},bricks?.flatMap(p=>p.data?[p.data.buffer]:[])??[]);
 }
 onmessage=({data:m})=>{
+ if(m.type==='missionStart'){
+  if(!parked)parked={w,running,stat,frame};
+  mission=m.id;gateOpen=false;w=makeWorld();addTrialFrames(w,FRAMES);stat=blank();running=false;frame=0;publish(true);return;
+ }
+ if(m.type==='missionStop'){
+  if(!parked)return;
+  ({w,running,stat,frame}=parked);parked=null;mission=0;
+  for(const id of w.blocks.keys())w.dirty.add(id);
+  publish(true);return;
+ }
+ if(mission){
+  if(m.id!==mission)return;
+  if(m.type==='missionCut'){
+   const alreadyOpen=gateOpen;gateOpen=!!cut(w,'basin')||gateOpen;
+   running=gateOpen;publish(false,true,{gate:gateOpen,alreadyOpen});return;
+  }
+  if(m.type==='missionFinish'){running=false;publish(false,true);}
+  return;
+ }
  switch(m.type){
   case 'run':running=!running;publish(false,false);return;
   case 'reset':w=makeWorld(m.seed??1027);stat={tick:0,active:0,eroded:0};running=false;publish(true);return;

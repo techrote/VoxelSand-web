@@ -138,6 +138,19 @@ export function brush(w,x,y,z,r,m){
  }
  return n;
 }
+export function addTrialFrames(w,frames){
+ for(const [index,{p,axis}] of frames.entries()){
+  const [a,b]=[0,1,2].filter(i=>i!==axis);
+  for(let u=-9;u<=9;u++)for(let v=-9;v<=9;v++){
+   const r=Math.hypot(u,v);
+   if(r<7.4||r>9.1)continue;
+   for(let thick=0;thick<2;thick++){
+    const q=p.map(Math.floor);q[a]+=u;q[b]+=v;q[axis]+=thick;
+    if(!sample(w,...q))place(w,...q,(u<0)!==(v<0)||index===2?QUARTZ:COPPER,false);
+   }
+  }
+ }
+}
 export function cut(w,name){
  const c=name==='upper'?UPPER:CUTS[name]?.map((v,i)=>v+OFFSET[i%3]);
  if(!c)return 0;let n=0;

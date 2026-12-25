@@ -5,7 +5,7 @@ const code=`
 struct View {
  size:vec4f, eye:vec4f, right:vec4f, up:vec4f, forward:vec4f,
  cursor:vec4f, settings:vec4f, extra:vec4f,
- pod:vec4f, flight:vec4f, air:vec4f, origin:vec4f
+ pod:vec4f, flight:vec4f, air:vec4f, origin:vec4f, pose:vec4f
 }
 @group(0) @binding(0) var<uniform> v:View;
 @group(0) @binding(1) var voxel:texture_3d<u32>;
@@ -115,11 +115,15 @@ fn podHit(origin:vec3f,dir:vec3f)->PodHit{
  var out=PodHit(1.e6,vec3f(0));
  if(v.pod.w<.5||v.pod[u32(v.settings.x)]>=v.settings.y){return out;}
  let q=origin-v.pod.xyz;
- let flight=podAxis();let right=podRight();
+ let front=podAxis();let side=podRight();
+ let flight=normalize(front*cos(v.pose.y)+vec3f(0,sin(v.pose.y),0));
+ let upright=normalize(cross(side,flight));
+ let right=side*cos(v.pose.x)+upright*sin(v.pose.x);
+ let up=normalize(cross(right,flight));
  let near=-dot(q,dir);
  if(near<-.95||dot(q+dir*max(near,0.),q+dir*max(near,0.))>1.22){return out;}
- let o=vec3f(dot(q,right),q.y,dot(q,flight));
- let r=vec3f(dot(dir,right),dir.y,dot(dir,flight));
+ let o=vec3f(dot(q,right),dot(q,up),dot(q,flight));
+ let r=vec3f(dot(dir,right),dot(dir,up),dot(dir,flight));
  let centers=array<vec3f,6>(vec3f(0),vec3f(0,.23,.10),vec3f(-.60,-.07,-.12),vec3f(.60,-.07,-.12),vec3f(0,.03,.735),vec3f(0,.04,-.67));
  let sizes=array<vec3f,6>(vec3f(.54,.365,.82),vec3f(.38,.29,.405),vec3f(.18,.19,.49),vec3f(.18,.19,.49),vec3f(.23,.155,.13),vec3f(.27,.17,.14));
  let colors=array<vec3f,6>(vec3f(1.,.40,.075),vec3f(.062,.28,.33),vec3f(.09,.13,.16),vec3f(.09,.13,.16),vec3f(.58,.79,.83),vec3f(.32,.11,.04));
@@ -130,12 +134,13 @@ fn podHit(origin:vec3f,dir:vec3f)->PodHit{
   let t=(-qb-sqrt(h))/qa;
   if(t<.015||t>=out.d){continue;}
   let local=o+r*t;let nn=normalize((local-centers[j])/(scale*scale));
-  let n=normalize(right*nn.x+vec3f(0,nn.y,0)+flight*nn.z);
+  let n=normalize(right*nn.x+up*nn.y+flight*nn.z);
   let sheen=pow(max(0.,dot(reflect(dir,n),skyPower())),28.);
   let hull=select(1.,.30,j==0&&abs(local.y+.08)<.055);
   var c=colors[j]*hull*(.47+.66*max(0.,dot(n,skyPower())))+daylight(reflect(dir,n))*(.15+sheen*.51);
   if(j==4&&v.flight.z>.5){c=vec3f(1.25,1.8,2.1);}
-  if(j==5){c+=vec3f(.85,.34,.12);}
+  if(j==5){c+=mix(vec3f(.85,.34,.12),vec3f(.40,1.38,2.3),v.pose.z);}
+  c+=vec3f(.54,.10,.035)*v.pose.w;
   if((j==2||j==3)&&local.z<-.43){c+=vec3f(.11,.52,.56);}
   out=PodHit(t,c);
  }
@@ -386,11 +391,11 @@ export async function makeGpuRenderer(canvas,onLoss){
  const field=makeWaveSpectrum(),wave=device.createTexture({size:[WAVE_SIDE,WAVE_SIDE],format:'rgba8unorm',
    usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
  const sampler=device.createSampler({magFilter:'linear',minFilter:'linear',addressModeU:'repeat',addressModeV:'repeat'});
- const uniform=device.createBuffer({size:192,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
+ const uniform=device.createBuffer({size:208,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
  const bind=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
    {binding:0,resource:{buffer:uniform}},{binding:1,resource:tex.createView({dimension:'3d'})},
    {binding:2,resource:wave.createView()},{binding:3,resource:sampler},{binding:4,resource:pageTex.createView({dimension:"3d"})}]});
- const values=new Float32Array(48);
+ const values=new Float32Array(52);
  let pending=null,busy=false,lastWave=-1;
  return {upload(a){pending=a;},uploadBricks(packets,reset){
   const changed=layout.change(packets,reset,(origin,bytes)=>device.queue.writeTexture({texture:tex,origin},bytes,{bytesPerRow:16,rowsPerImage:16},[16,16,16]));
@@ -416,6 +421,7 @@ export async function makeGpuRenderer(canvas,onLoss){
   values.set([pod?.heading[0]??0,pod?.heading[1]??-1,scene.lamp?1:0,scene.fog??1.65],36);
   values[40]=scene.submerged?1:0;
   values.set([...ORIGIN,CLASSIC?0:1],44);
+  values.set([pod?.roll??0,pod?.pitch??0,pod?.boosting?1:0,pod?.hit??0],48);
   device.queue.writeBuffer(uniform,0,values);
   const cmd=device.createCommandEncoder();
   const pass=cmd.beginRenderPass({colorAttachments:[{view:context.getCurrentTexture().createView(),

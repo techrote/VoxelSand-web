@@ -1,4 +1,5 @@
 import {makePod,advancePod,podCameraRange,podWet} from './pod.js';
+import * as gate from './gate-run.js';
 import {W,H,D,CLASSIC,ORIGIN,BrickView} from './world-size.js';
 import {makeGpuRenderer} from './webgpu.js';
 import {makeRenderer,camera,pick} from './render.js';
@@ -15,6 +16,35 @@ $('#world-code').textContent=CLASSIC?'Q-03':'Q-04';
 document.querySelectorAll('[data-mega]').forEach(b=>{if(CLASSIC)b.hidden=true;});
 const held=new Set(),touch=new Map(),pointers=new Map();
 let pilot=false,pod=null,lamp=false,fog=1.65,orbitDistance=14,previousReadout=0;
+let trial=null,trialSerial=0,best=Infinity,sandboxFlight=null,zoomFov=.49;
+try{const saved=Number(localStorage.getItem(gate.bestKey));if(saved>0)best=saved;}catch{}
+const trialLocks=['run','step','reset','breach','divert','lower','basin','upper','recover','section','cavern','whole','lake','depth','axis','slice','vault','spires','ice','summit'];
+function trialUI(){
+ const card=$('#gate-card');card.hidden=!trial;$('#gate-launch').hidden=CLASSIC||!!trial;
+ if(!trial){$('#gate-marker').hidden=true;return;}
+ card.dataset.stage=trial.stage;
+ $('#gate-time').textContent=gate.total(trial).toFixed(2)+'s';
+ $('#gate-status').textContent=trial.stage==='result'
+  ?gate.rating(trial)+' · '+trial.route+' · '+(Number.isFinite(best)?best.toFixed(2)+'s BEST':'')
+  :({dive:'DIVE',valve:'OPEN',opening:'OPENING',cross:'CROSS',low:'1 / 4 · LOW GATE',bank:'2 / 4 · BANK',lift:'3 / 4 · LIFT',extract:'4 / 4 · EXTRACT'})[trial.stage]||'READY';
+ $('#gate-instruction').textContent=gate.instruction(trial)+(trial.hits?' · +'+(trial.hits*.65).toFixed(2)+'s impacts':'');
+ $('#gate-cut').hidden=trial.stage!=='valve';
+}
+function guide(view){
+ const info=gate.target(trial),m=$('#gate-marker');
+ m.hidden=!info;if(!info||!pod)return;
+ const r=canvas.getBoundingClientRect(),rel=info.p.map((v,i)=>v-view.eye[i]);
+ const dot=(a,b)=>a.reduce((s,v,i)=>s+v*b[i],0);
+ const depth=dot(rel,view.forward);
+ let nx=dot(rel,view.right)/Math.max(Math.abs(depth),.1)/view.zoom;
+ let ny=-dot(rel,view.up)/Math.max(Math.abs(depth),.1)/view.zoom;
+ if(depth<=0){nx=Math.sign(nx||1)*2;ny=0;}
+ const x=clamp(r.width*.5+nx*r.height*.5,61,r.width-61);
+ const y=clamp(r.height*.5+ny*r.height*.5,111,r.height-70);
+ m.style.left=x+'px';m.style.top=y+'px';
+ $('#gate-arrow').textContent=depth<=0?'↶':'◇';
+ $('#gate-target').textContent=info.name+' · '+Math.round(gate.distance(pod.pos,info.p))+'m';
+}
 const moves=new Set(['KeyW','KeyA','KeyS','KeyD','KeyQ','KeyE','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']);
 let yaw=.63,pitch=.60,zoom=baseRange,axis=2,slice=D,tool=0,cursor=null,cam,focus=[...home],pinch=null,lastFrame=0;
 const clamp=(x,min,max)=>Math.max(min,Math.min(max,x));
@@ -38,6 +68,10 @@ function setSlice(n){
 function onKey(e){
  if(['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName)||e.metaKey||e.ctrlKey||e.altKey)return;
  if(pilot&&(e.code==='ShiftLeft'||e.code==='ShiftRight'))held.add(e.code);
+ if(pilot&&e.code==='Space'){e.preventDefault();held.add('Space');return;}
+ if(trial&&e.code==='KeyF'){e.preventDefault();if(!e.repeat)$('#gate-cut').click();return;}
+ if(trial&&e.code==='KeyR'){e.preventDefault();if(!e.repeat)$('#gate-retry').click();return;}
+ if(trial&&['KeyB','Home'].includes(e.code)){e.preventDefault();return;}
  if(moves.has(e.code)){e.preventDefault();held.add(e.code);return;}
  if(e.repeat)return;
  if(e.code==='KeyP'){e.preventDefault();$('#pilot').click();return;}
@@ -46,7 +80,7 @@ function onKey(e){
  if(e.code==='Space'&&(!e.target?.matches?.('button:focus-visible')||e.target.id==='run')){e.preventDefault();command('run');}
  if(e.key==='b'||e.key==='B')command('breach');
  if(e.key==='r'||e.key==='R')$('#reset').click();
- if('123456789'.includes(e.key)&&e.key.length===1&&(!CLASSIC||Number(e.key)<=4))setTool(Number(e.key)-1);
+ if(!trial&&'123456789'.includes(e.key)&&e.key.length===1&&(!CLASSIC||Number(e.key)<=4))setTool(Number(e.key)-1);
 }
 try {
  let mode='WebGL 2';
@@ -65,6 +99,11 @@ try {
    stat=m.stat;
    if(m.vox){cells=m.vox;render.upload(cells);dirty=true;}
    if(m.bricks){if(!(cells instanceof BrickView))cells=new BrickView();cells.set(m.bricks,m.reset);render.uploadBricks(m.bricks,m.reset);dirty=true;}
+   if(trial&&m.mission===trial.id){
+    if(m.reset){pod=makePod(cells,gate.TRIAL_START);pod.wet=podWet(cells,pod.pos);gate.ready(trial);}
+    if(m.gate!==undefined)gate.openGate(trial,m.gate,m.alreadyOpen);
+    trialUI();dirty=true;
+   }
    $('#backend').textContent=mode+' / '+stat.backend+' worker';
    $('#status').textContent=stat.running?'HILLSIDE ACTIVE':'TIME HELD';
    $('#tick').textContent=String(stat.tick).padStart(4,'0');
@@ -90,7 +129,29 @@ try {
    focus=[pod.pos[0],pod.pos[1]+.42,pod.pos[2]];zoom=orbitDistance;
   }
  }
- $('#pilot').onclick=()=>fly(!pilot);
+ function startTrial(){
+  if(!cells||CLASSIC)return;
+  if(!trial)sandboxFlight={pilot,pod,yaw,pitch,zoom,focus:[...focus],axis,slice,orbitDistance};
+  trial=gate.newRun(++trialSerial);fly(true);
+  pod=makePod(null,gate.TRIAL_START);yaw=0;pitch=.24;orbitDistance=11;zoom=11;
+  focus=[pod.pos[0],pod.pos[1]+.42,pod.pos[2]];
+  $('#pilot').textContent='Exit Gatecrash';
+  for(const id of trialLocks)$('#'+id).disabled=true;
+  command('missionStart',{id:trial.id});trialUI();
+ }
+ function exitTrial(){
+  trial=null;command('missionStop');
+  const saved=sandboxFlight;sandboxFlight=null;
+  fly(saved.pilot);({pod,yaw,pitch,zoom,focus,axis,slice,orbitDistance}=saved);
+  $('#axis').value=axis;$('#slice').max=dim[axis];setSlice(slice);
+  for(const id of trialLocks)$('#'+id).disabled=false;
+  trialUI();dirty=true;
+ }
+ $('#gate-start').onclick=startTrial;
+ $('#gate-launch').onclick=startTrial;
+ $('#gate-retry').onclick=startTrial;
+ $('#gate-cut').onclick=()=>{if(trial&&gate.armGate(trial,pod)){command('missionCut',{id:trial.id});trialUI();}};
+ $('#pilot').onclick=()=>trial?exitTrial():fly(!pilot);
  $('#recover').onclick=()=>{if(!cells)return;pod=makePod(cells);fly(true);};
  $('#lamp').onchange=e=>{lamp=e.target.checked;dirty=true;};
  $('#fog').oninput=e=>{fog=Number(e.target.value);$('#fogVal').textContent=fog.toFixed(1)+'×';dirty=true;};
@@ -190,9 +251,19 @@ try {
     const x=k('KeyD','ArrowRight')-k('KeyA','ArrowLeft'),z=k('KeyW','ArrowUp')-k('KeyS','ArrowDown'),y=k('KeyE')-k('KeyQ');
     const right=[Math.cos(yaw),0,-Math.sin(yaw)],forward=[-Math.sin(yaw),0,-Math.cos(yaw)];
     if(pilot){
-     if(advancePod(pod,cells,[right[0]*x+forward[0]*z,y,right[2]*x+forward[2]*z],dt,
-          held.has('ShiftLeft')||held.has('ShiftRight')))dirty=true;
-     const followDistance=Math.max(3.5,orbitDistance*(pod.wet?.64:1));
+     if(!trial||!['loading','result'].includes(trial.stage)){
+      if(advancePod(pod,cells,[right[0]*x+forward[0]*z,y,right[2]*x+forward[2]*z],dt,
+           !!k('ShiftLeft','ShiftRight'),!!k('Space')))dirty=true;
+      if(trial&&gate.advanceRun(trial,pod,dt,!!(x||y||z))){
+       const score=gate.total(trial);
+       if(score<best){best=score;try{localStorage.setItem(gate.bestKey,String(best));}catch{}}
+       pod.vel.fill(0);pod.boosting=false;dirty=true;command('missionFinish',{id:trial.id});trialUI();
+      }
+     }
+     const fspeed=Math.min(1,Math.hypot(...pod.vel)/64);
+     const goal=.49+.084*fspeed;
+     if(Math.abs(goal-zoomFov)>.001){zoomFov+=(goal-zoomFov)*(1-Math.exp(-dt*5));dirty=true;}
+     const followDistance=Math.max(3.5,orbitDistance*(pod.wet?.70:1)*(1+.17*fspeed));
      if(dirty||Math.abs(zoom-followDistance)>.10){
       focus=[pod.pos[0],pod.pos[1]+.42,pod.pos[2]];
       const safe=podCameraRange(cells,pod,yaw,pitch,followDistance);
@@ -205,6 +276,9 @@ try {
       $('#pod-medium').textContent=pod.wet?'SUBMERGED':'AIRBORNE';
       $('#pod-pos').textContent=pod.pos.map(v=>v.toFixed(1)).join(' / ');
       $('#pod-speed').textContent=Math.hypot(...pod.vel).toFixed(1)+' v/s';
+      $('#jet-fuel').value=pod.charge;
+      if(trial)trialUI();
+      canvas.parentElement.style.setProperty('--hit',pod.hit.toFixed(2));
      }
     }else{
      const speed=clamp(zoom*.63,8,210)*dt/Math.max(1,Math.hypot(x,y,z));
@@ -214,6 +288,8 @@ try {
   if(stat.running)visualTime+=dt;
   if(cells&&(dirty||(stat.running&&at-previous>30))){
    cam=camera(yaw,pitch,zoom,focus);
+   if(pilot){cam.zoom=zoomFov;}
+   if(trial)guide(cam);
    if(render.draw(cam,axis,slice,cursor,Number($('#radius').value),visualTime,optics,{pod,lamp,fog,submerged:podWet(cells,cam.eye)})!==false){dirty=false;previous=at;}
   }
   requestAnimationFrame(frame);

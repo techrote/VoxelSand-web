@@ -16,7 +16,7 @@ uniform vec3 Eye,Right,Up,Forward,Cursor;
 uniform vec3 Size;
 uniform int Axis,Slice;
 uniform float Brush,Time,Zoom,Optics;
-uniform vec4 Pod,Flight;
+uniform vec4 Pod,Flight,Pose;
 float noise(ivec3 p){return fract(sin(dot(vec3(p),vec3(41.73,91.07,12.13)))*43758.5453);}
 bool inside(ivec3 p){
  if(any(lessThan(p,ivec3(0)))||any(greaterThanEqual(vec3(p),Size)))return false;
@@ -44,8 +44,12 @@ vec3 roomLight(vec3 p,vec3 n,bool volume){
 float podRay(vec3 eye,vec3 rd){
  if(Pod.w<.5||(Axis==0?Pod.x:Axis==1?Pod.y:Pod.z)>=float(Slice))return 1e6;
  vec3 q=eye-Pod.xyz,right=vec3(-Flight.y,0.,Flight.x),ahead=vec3(Flight.x,0.,Flight.y);
- vec3 o=vec3(dot(q,right),q.y,dot(q,ahead))/vec3(.74,.38,.82);
- vec3 d=vec3(dot(rd,right),rd.y,dot(rd,ahead))/vec3(.74,.38,.82);
+ ahead=normalize(ahead*cos(Pose.y)+vec3(0,sin(Pose.y),0));
+ vec3 vertical=normalize(cross(right,ahead));
+ right=right*cos(Pose.x)+vertical*sin(Pose.x);
+ vertical=normalize(cross(right,ahead));
+ vec3 o=vec3(dot(q,right),dot(q,vertical),dot(q,ahead))/vec3(.74,.38,.82);
+ vec3 d=vec3(dot(rd,right),dot(rd,vertical),dot(rd,ahead))/vec3(.74,.38,.82);
  float b=dot(o,d),a=dot(d,d),det=b*b-a*(dot(o,o)-1.);
  return det>0.?max(0.,(-b-sqrt(det))/a):1e6;
 }
@@ -150,6 +154,8 @@ void main(){
      vec3 hit=Eye+rd*actor,norm=normalize(hit-Pod.xyz),fwd=vec3(Flight.x,0.,Flight.y);
      vec3 paint=norm.y>.45?vec3(.052,.25,.30):vec3(.95,.38,.088);
      if(dot(norm,fwd)>.68&&Flight.z>.5)paint=vec3(1.,1.5,1.68);
+     if(dot(norm,fwd)<-.65)paint+=vec3(.22,.82,1.25)*Pose.z;
+     paint+=vec3(.54,.10,.035)*Pose.w;
      col+=tr*paint*(.53+.66*max(0.,dot(norm,normalize(vec3(-.42,.67,.61)))));
      tr=0.;end=actor;break;
    }
@@ -206,7 +212,7 @@ export function makeRenderer(canvas){
  gl.linkProgram(program);
  if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));
  gl.useProgram(program);
- const u={};for(const n of ['Vox','Pages','Origin','Res','Eye','Right','Up','Forward','Size','Cursor','Axis','Slice','Brush','Time','Zoom','Optics','Pod','Flight'])u[n]=gl.getUniformLocation(program,n);
+ const u={};for(const n of ['Vox','Pages','Origin','Res','Eye','Right','Up','Forward','Size','Cursor','Axis','Slice','Brush','Time','Zoom','Optics','Pod','Flight','Pose'])u[n]=gl.getUniformLocation(program,n);
  const layout=brickAtlas(),tex=gl.createTexture(),pageTex=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_3D,tex);
  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
  gl.texStorage3D(gl.TEXTURE_3D,1,gl.R8UI,...(CLASSIC?[W,H,D]:ATLAS));
@@ -234,6 +240,7 @@ export function makeRenderer(canvas){
    gl.uniform1i(u.Axis,axis);gl.uniform1i(u.Slice,slice);gl.uniform1f(u.Brush,brush);gl.uniform1f(u.Time,time);gl.uniform1f(u.Zoom,cam.zoom);gl.uniform1f(u.Optics,optics?1:0);
    const p=scene.pod;
    gl.uniform4fv(u.Pod,p?[...p.pos,1]:[0,0,0,0]);
+   gl.uniform4f(u.Pose,p?.roll??0,p?.pitch??0,p?.boosting?1:0,p?.hit??0);
    gl.uniform4f(u.Flight,p?.heading[0]??0,p?.heading[1]??-1,scene.lamp?1:0,scene.fog??1.65);
    gl.drawArrays(gl.TRIANGLES,0,3);
   }

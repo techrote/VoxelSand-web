@@ -23,3 +23,19 @@ button,select{font:600 .82rem system-ui,sans-serif;border:1px solid #3a525c;colo
 @media(max-width:570px){.pilot-stage{top:46px;min-height:32px}}
 
 [data-mega][hidden]{display:none!important}.tools button{min-width:0}.tools button[data-mega]{border-left:3px solid var(--chip,#607780)}.tools [data-tool=gravel]{--chip:#8c7b63}.tools [data-tool=clay]{--chip:#ac5841}.tools [data-tool=glass]{--chip:#73b6c4}.tools [data-tool=copper]{--chip:#ba754e}.tools [data-tool=quartz]{--chip:#a990cf}.tools [data-tool=ice]{--chip:#91c4d6}.tools [data-tool=basalt]{--chip:#394a51}
+
+.stage::after{position:absolute;inset:0;content:'';pointer-events:none;box-shadow:inset 0 0 105px #ff7436;opacity:calc(var(--hit,0)*.50)}
+.gate-card,.gate-marker{position:absolute;z-index:2;font-family:ui-monospace,monospace}
+.gate-card{top:53px;left:10px;width:min(305px,calc(100% - 140px));padding:9px 12px;background:#0d2028eb;color:#bce1d8;border:1px solid #608a80;font-size:.73rem}
+.gate-card>div{display:flex;justify-content:space-between;gap:6px}.gate-card b{letter-spacing:.08em;color:#f8bb83}.gate-card strong{color:#e8fff9;font-size:1rem}
+.gate-card p{margin:.25rem 0 .36rem}.gate-card button{min-height:26px;padding:2px 7px}.gate-card[data-stage=result]{border-color:#e0ad69}
+.gate-marker{transform:translate(-50%,-50%);pointer-events:none;display:grid;justify-items:center;color:#ffd399;text-shadow:0 1px 4px #000;font-size:.60rem;white-space:nowrap}
+.gate-marker span{font-size:2.3rem;line-height:.85}.gate-marker b{padding:3px 5px;margin-top:4px;background:#122429df}
+#jet-fuel{display:block;width:min(150px,90%);height:.62rem;accent-color:#72dbc7}
+@media(max-width:570px){.gate-card{top:82px;width:min(245px,calc(100% - 30px));padding:5px 8px}.gate-card strong{font-size:.8rem}.gate-marker span{font-size:1.7rem}}
+
+.gate-launch{position:absolute;z-index:2;top:10px;right:152px;padding:0 .70rem}@media(max-width:570px){.gate-launch{top:46px;left:10px;right:auto;min-height:32px}}
+
+.grid>aside,.panel{min-width:0}.tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+button:disabled,select:disabled{opacity:.48;cursor:default}
+@media(min-width:851px) and (max-width:1050px){.gate-launch{top:54px;right:10px}}
