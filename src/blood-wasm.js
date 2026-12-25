@@ -6,7 +6,7 @@ export async function openVoxelWasm(source){
   if(WebAssembly.Module.imports(compiled).length)throw new Error('Expected a freestanding voxel module');
   const {exports:e}=await WebAssembly.instantiate(compiled);
   if(!(e.memory instanceof WebAssembly.Memory)||typeof e.blood_alloc!=='function'||
-     typeof e.vox_step!=='function'||typeof e.vox_abi!=='function'||e.vox_abi()!==2)
+     typeof e.vox_step!=='function'||typeof e.vox_abi!=='function'||e.vox_abi()!==3)
     throw new Error('Voxel Wasm ABI is incomplete');
   const begin=e.blood_alloc(7*N+2*C,8)>>>0;
   if(!begin||begin%4)throw new Error('Voxel allocation failed');

@@ -53,7 +53,7 @@ void main(){
    else n=vec3(0,0,-stepDir.z);
  }
  vec3 col=vec3(0);float tr=1.;
- for(int j=0;j<448;j++){
+ for(int j=0;j<544;j++){
    if(t>far||tr<.015)break;
    uint m=material(p);
    float nextT=min(side.x,min(side.y,side.z));
@@ -97,16 +97,16 @@ const add=(a,b)=>a.map((q,i)=>q+b[i]);
 const scale=(a,s)=>a.map(x=>x*s);
 const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
 const unit=(a)=>scale(a,1/Math.hypot(...a));
-export function camera(yaw,pitch,distance,center=[64,27,62]){
+export function camera(yaw,pitch,distance,center=[W*.46,24,D*.46]){
  const eye=add(center,scale([Math.cos(pitch)*Math.sin(yaw),Math.sin(pitch),Math.cos(pitch)*Math.cos(yaw)],distance));
  const forward=unit(add(center,scale(eye,-1))),right=unit(cross(forward,[0,1,0])),up=cross(right,forward);
- return {eye,right,up,forward,zoom:.49};
+ return {eye,right,up,forward,zoom:.49,center,distance};
 }
 export function pick(cells,cam,nx,ny,width,height,axis,slice){
  const u=(2*nx-width)/height,v=(height-2*ny)/height;
  const d=unit(add(cam.forward,add(scale(cam.right,u*cam.zoom),scale(cam.up,v*cam.zoom))));
  const size=[W,H,D];
- let lo=0,hi=1000;
+ let lo=0,hi=Infinity;
  for(let a=0;a<3;a++){
   const end=a===axis?slice:size[a];
   if(Math.abs(d[a])<1e-8){if(cam.eye[a]<0||cam.eye[a]>=end)return null;continue;}

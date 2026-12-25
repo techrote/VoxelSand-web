@@ -10,3 +10,5 @@ button,select{font:600 .82rem system-ui,sans-serif;border:1px solid #3a525c;colo
 @media(max-width:850px){.grid{grid-template-columns:1fr}.stage{min-height:420px}aside{grid-template-columns:repeat(3,minmax(0,1fr))}}@media(max-width:570px){main{padding:11px}.stage{min-height:330px}aside{grid-template-columns:1fr 1fr}.panel:first-child{grid-column:span 2}.live{font-size:.58rem;max-width:40%}.readout div{padding:7px}footer{flex-wrap:wrap}}
 .optics{display:flex;align-items:center;gap:6px;margin-top:5px;color:var(--dim);font-size:.78rem}
 .optics input{accent-color:var(--mint)}
+
+.transport{margin-bottom:8px}.stage canvas.pan-mode{cursor:grab}.stage canvas:active{cursor:grabbing}.keys{max-width:calc(100% - 20px)}

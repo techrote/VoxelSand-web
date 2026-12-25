@@ -1,3 +1,4 @@
+import {WAVE_SIDE,makeWaveSpectrum} from './spectrum.js';
 
 import {W,H,D} from './sim.js';
 const code=`
@@ -7,6 +8,8 @@ struct View {
 }
 @group(0) @binding(0) var<uniform> v:View;
 @group(0) @binding(1) var voxel:texture_3d<u32>;
+@group(0) @binding(2) var spectral:texture_2d<f32>;
+@group(0) @binding(3) var waveSampler:sampler;
 @vertex fn vs(@builtin(vertex_index) i:u32)->@builtin(position) vec4f {
  let vtx=array<vec2f,3>(vec2f(-1,-1),vec2f(3,-1),vec2f(-1,3));
  return vec4f(vtx[i],0,1);
@@ -18,19 +21,10 @@ fn material(p:vec3i)->u32 {
  return textureLoad(voxel,p,0).r;
 }
 fn display(c:vec3f)->vec4f{return vec4f(pow(clamp(c,vec3f(0),vec3f(1)),vec3f(.9)),1);}
-// Mimir's shoreline envelope, wave-normal and dispersive glint roles are
-// adapted to local voxel banks. This finite spectrum has no FFT dependency.
-fn surfaceWave(p:vec2f,t:f32)->vec3f{
- var s=vec3f(0);
- for(var i=0;i<6;i++){
-  let k=f32(i);
-  let dir=vec2f(cos(.43+k*2.39996),sin(.43+k*2.39996));
-  let freq=.36*pow(1.42,k);
-  let amp=.060*pow(.65,k);
-  let phase=dot(p,dir)*freq-t*sqrt(freq)*1.75+k*k*.64;
-  s+=vec3f(amp*sin(phase),amp*freq*cos(phase)*dir);
- }
- return s;
+// Inverse FFT tile: signed displacement and two height derivatives.
+fn surfaceWave(p:vec2f)->vec3f{
+ let t=textureSampleLevel(spectral,waveSampler,p/72.,0.).rgb;
+ return (t*255.-128.)/127.*vec3f(.84,.42,.42);
 }
 fn isBank(m:u32)->bool{return m>0u&&m<16u;}
 fn waterFill(m:u32)->f32{return clamp(f32(m-16u)/239.,.004,1.);}
@@ -41,6 +35,35 @@ fn stone(m:u32)->vec3f{
  if(m==6u){return vec3f(.22,.27,.32);}
  if(m==7u){return vec3f(.50,.37,.25);}
  return vec3f(.14,.21,.24);
+}
+fn daylight(d:vec3f)->vec3f{
+ let k=clamp(d.y*.95+.32,0.,1.);
+ let haze=mix(vec3f(.46,.58,.52),vec3f(.10,.31,.48),k);
+ let light=normalize(vec3f(-.42,.67,.61));
+ let glint=pow(max(0.,dot(d,light)),110.);
+ let bands=smoothstep(.28,.80,sin(d.x*8.+d.y*23.)*.55+sin(d.z*17.-d.y*14.)*.45);
+ return haze+vec3f(.23,.25,.20)*bands*(1.-k)+glint*vec3f(1.4,1.09,.72);
+}
+fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
+ var t=.42;var last=0.;
+ for(var j=0;j<22;j++){
+  let q=origin+dir*t;
+  if(any(q<vec3f(0))||any(q>=v.size.xyz)){break;}
+  var m=material(vec3i(floor(q)));
+  if(isBank(m)){
+   var a=last;var b=t;
+   for(var j2=0;j2<4;j2++){
+    let mid=(a+b)*.5;
+    if(isBank(material(vec3i(floor(origin+dir*mid))))){b=mid;}else{a=mid;}
+   }
+   let q1=origin+dir*b;
+   m=material(vec3i(floor(q1)));
+   let tint=stone(m)*(.66+.21*sin(q1.y*1.3+q1.z*.07));
+   return mix(tint,daylight(dir),1.-exp(-.006*b));
+  }
+  last=t;t+=select(.8,1.65,t>10.);
+ }
+ return daylight(dir);
 }
 @fragment fn fs(@builtin(position) fc:vec4f)->@location(0) vec4f {
  let res=vec2f(v.size.w,v.extra.x);
@@ -75,26 +98,38 @@ fn stone(m:u32)->vec3f{
   else if(lo.y>=lo.z){n=vec3f(0,-f32(ds.y),0);}
   else{n=vec3f(0,0,-f32(ds.z));}
  }
- var c=vec3f(0);var tr=1.;var refracted=false;
- for(var j=0;j<448;j++){
-   if(t>far||tr<.015){break;}
+ var c=vec3f(0);var tr=vec3f(1);var refracted=false;var wetDepth=0.;
+ for(var j=0;j<560;j++){
+   if(t>far||max(tr.r,max(tr.g,tr.b))<.014){break;}
    let m=material(p);
    let nextT=min(side.x,min(side.y,side.z));
-   if(m!=0u) {
+   var below=0u;
+   if(m==0u&&v.extra.z>.0&&p.y>0&&rd.y<.30){below=material(p-vec3i(0,1,0));}
+   if(m!=0u||below>=215u) {
      let salt=fract(sin(dot(vec3f(p),vec3f(41.73,91.07,12.13)))*43758.5453);
      let hit=rayStart+rd*t;
-     if(m>=16u) {
-       let over=material(p+vec3i(0,1,0));
-       let surface=over==0u;
-       let bank=isBank(material(p+vec3i(1,0,0)))||isBank(material(p+vec3i(-1,0,0)))||
-         isBank(material(p+vec3i(0,0,1)))||isBank(material(p+vec3i(0,0,-1)));
-       let calmBank=select(1.,.16,bank);
-       let fill=waterFill(m);
-       let planeT=select(t,(f32(p.y)+fill-rayStart.y)/select(.0001,rd.y,abs(rd.y)>.0001),abs(rd.y)>.0001);
-       let wavePoint=(rayStart+rd*clamp(planeT,t,nextT)).xz;
-       let coverage=smoothstep(.035,.27,fill);
-       let wave=surfaceWave(wavePoint,v.extra.y)*calmBank*v.extra.z*coverage;
-       let top=f32(p.y)+select(fill,clamp(fill-.03+wave.x,.005,.998),surface);
+     if(m>=16u||below>=215u) {
+       let raised=m==0u;
+       let base=p-vec3i(0,select(0,1,raised),0);
+       let surface=raised||material(p+vec3i(0,1,0))==0u;
+       let bank=isBank(material(base+vec3i(1,0,0)))||isBank(material(base+vec3i(-1,0,0)))||
+         isBank(material(base+vec3i(0,0,1)))||isBank(material(base+vec3i(0,0,-1)));
+       let fill=waterFill(select(m,below,raised));
+       let coverage=smoothstep(.025,.48,fill);
+       let still=f32(base.y)+fill;
+       var wave=vec3f(0);var top=still;
+       if(surface&&v.extra.z>.0){
+        let ydir=select(-max(abs(rd.y),.001),max(abs(rd.y),.001),rd.y>=0.);
+        var wt=clamp((still-rayStart.y)/ydir,t,nextT);
+        for(var k=0;k<2;k++){
+         let xz=(rayStart+rd*wt).xz;
+         wave=surfaceWave(xz)*select(1.,.15,bank)*coverage;
+         wave.x=max(wave.x,-fill+.005);
+         if(fill<.83){wave.x=min(wave.x,1.-fill);}
+         top=still+wave.x;
+         wt=clamp((top-rayStart.y)/ydir,t,nextT);
+        }
+       }
        var enter=t;var leave=nextT;
        if(rd.y<-.0001){enter=max(t,(top-rayStart.y)/rd.y);}
        else if(rd.y>.0001){leave=min(nextT,(top-rayStart.y)/rd.y);}
@@ -104,14 +139,14 @@ fn stone(m:u32)->vec3f{
         let through=rayStart+rd*enter;
         let atTop=surface&&rd.y<-.04&&abs(through.y-top)<.055;
         if(atTop&&!refracted&&v.extra.z>.0&&coverage>.1){
-          let fres=pow(1.-clamp(dot(-rd,surfN),0.,1.),4.);
+          let f=.0204+.9796*pow(1.-clamp(dot(-rd,surfN),0.,1.),5.);
           let refl=reflect(rd,surfN);
-          let sheen=pow(max(0.,dot(refl,normalize(vec3f(-.28,.79,.55)))),30.);
-          let foam=smoothstep(.036,.088,wave.x)*smoothstep(.035,.115,length(wave.yz))*.30;
-          let skyTint=mix(vec3f(.060,.20,.27),vec3f(.44,.78,.80),clamp(refl.y*.6+.38,0.,1.));
-          c+=tr*coverage*(skyTint*(.050+fres*.35)+vec3f(.93,.70,.37)*sheen*.62+vec3f(.63,.91,.86)*foam*.76);
-          tr*=1.-coverage*(.08+fres*.32+foam*.12);
-          rd=normalize(mix(rd,refract(rd,surfN,1./1.333),.55*coverage));
+          let foam=smoothstep(.20,.55,wave.x)*smoothstep(.11,.34,length(wave.yz))*.36;
+          let fres=clamp(f+.12*foam,0.,.94);
+          let mirror=reflectedScene(through+surfN*.13,refl);
+          c+=tr*coverage*(mirror*fres+vec3f(.64,.85,.77)*foam*.65);
+          tr*=1.-coverage*(fres+foam*.18);
+          rd=normalize(mix(rd,refract(rd,surfN,1./1.333),.88*coverage));
           rayStart=through+rd*.008;
           sd=select(vec3f(-1),vec3f(1),rd>=vec3f(0))*max(abs(rd),vec3f(.000001));
           inv=1./sd; ds=vec3i(sign(sd));delta=abs(inv);
@@ -120,9 +155,12 @@ fn stone(m:u32)->vec3f{
           p=vec3i(floor(rayStart));side=(vec3f(p)+max(sign(sd),vec3f(0))-rayStart)*inv;
           t=0.;refracted=true;continue;
         }
-        let alpha=1.-exp(-(leave-enter)*.124);
-        let depthTint=mix(vec3f(.018,.24,.32),vec3f(.12,.56,.54),clamp(fill*.55,0.,1.));
-        c+=tr*depthTint*alpha;tr*=1.-alpha;
+        let depth=leave-enter;
+        let extinction=select(vec3f(.128),vec3f(.30,.090,.059),v.extra.z>.0);
+        let transmission=exp(-depth*extinction);
+        let shafts=.79+.21*exp(-wetDepth*.22)*sin(hit.x*.41+hit.z*.31+v.extra.y*.74);
+        let scatter=mix(vec3f(.015,.14,.18),vec3f(.048,.41,.40),exp(-wetDepth*.13))*shafts;
+        c+=tr*scatter*(1.-transmission);tr*=transmission;wetDepth+=depth;
        }
      } else {
        var tint=stone(m);
@@ -131,16 +169,15 @@ fn stone(m:u32)->vec3f{
        let ax=u32(v.settings.x);
        if(p[ax]==i32(v.settings.y)-1&&n[ax]>.5){tint=mix(tint,vec3f(.66,.81,.75),.17);}
        if(v.cursor.x>=0.&&distance(vec3f(p)+.5,v.cursor.xyz)<=v.settings.z+.5){tint=mix(tint,vec3f(.78,1.,.66),.55);}
-       if(refracted&&v.extra.z>.0){
+       if(wetDepth>0.&&v.extra.z>.0){
         let u=hit.xz*.44;
         let q=u+vec2f(sin(u.y*.62+v.extra.y*.29),cos(u.x*.71-v.extra.y*.31))*.71;
         let p0=sin(q.x*1.84+q.y*1.31+v.extra.y*.52)+.39*sin(q.y*2.33-v.extra.y*.48);
         let p1=cos(q.y*2.17-q.x*.81-v.extra.y*.64)+.32*cos(q.x*2.74+v.extra.y*.56);
-        let caustic=pow(max(0.,1.-abs(p0*p1)),7.)*exp(-t*.065);
-        tint*=vec3f(.78,.94,.95);
+        let caustic=pow(max(0.,1.-abs(p0*p1)),7.)*exp(-wetDepth*.085);
         tint+=vec3f(.045,.14,.105)*caustic;
        }
-       c+=tint*tr;tr=0.;break;
+       c+=tint*tr;tr=vec3f(0);break;
      }
    }
    if(side.x<side.y&&side.x<side.z){t=side.x;side.x+=delta.x;p.x+=ds.x;n=vec3f(-f32(ds.x),0,0);}
@@ -167,14 +204,22 @@ export async function makeGpuRenderer(canvas,onLoss){
  context.configure({device,format:fmt,alphaMode:'opaque'});
  const tex=device.createTexture({dimension:'3d',size:[W,H,D],format:'r8uint',
    usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
+ const field=makeWaveSpectrum(),wave=device.createTexture({size:[WAVE_SIDE,WAVE_SIDE],format:'rgba8unorm',
+   usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
+ const sampler=device.createSampler({magFilter:'linear',minFilter:'linear',addressModeU:'repeat',addressModeV:'repeat'});
  const uniform=device.createBuffer({size:128,usage:GPUBufferUsage.UNIFORM|GPUBufferUsage.COPY_DST});
  const bind=device.createBindGroup({layout:pipeline.getBindGroupLayout(0),entries:[
-   {binding:0,resource:{buffer:uniform}},{binding:1,resource:tex.createView({dimension:'3d'})}]});
+   {binding:0,resource:{buffer:uniform}},{binding:1,resource:tex.createView({dimension:'3d'})},
+   {binding:2,resource:wave.createView()},{binding:3,resource:sampler}]});
  const values=new Float32Array(32);
- let pending=null,busy=false;
+ let pending=null,busy=false,lastWave=-1;
  return {upload(a){pending=a;},
  draw(cam,axis,slice,cursor,brush,time,optics=true){
   if(busy)return false;
+  if(optics&&(lastWave<0||Math.abs(time-lastWave)>=1/30)){
+   device.queue.writeTexture({texture:wave},field.sample(time),{bytesPerRow:4*WAVE_SIDE},[WAVE_SIDE,WAVE_SIDE]);
+   lastWave=time;
+  }
   if(pending){
    device.queue.writeTexture({texture:tex},pending,{bytesPerRow:W,rowsPerImage:H},[W,H,D]);
    pending=null;

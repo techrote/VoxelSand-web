@@ -1,6 +1,6 @@
 import {W,H,D,AIR,ROCK,SAND,WATER,PACKED,BED,SLATE,ORE,idx,CUTS,createTerrain} from './terrain.js';
 export {W,H,D,AIR,ROCK,SAND,WATER,PACKED,BED,SLATE,ORE,idx};
-const STRIDE=W*H,CX=8,CY=6,CZ=8,C=CX*CY*CZ,MAX=255;
+const STRIDE=W*H,CX=W/16,CY=H/16,CZ=D/16,C=CX*CY*CZ,MAX=255;
 const d4=[[1,0],[-1,0],[0,1],[0,-1]];
 const cid=(x,y,z)=>(x>>4)+(y>>4)*CX+(z>>4)*CX*CY;
 const mix=(x,z,seed)=>((Math.imul(x+1,1597334677)^Math.imul(z+1,3812015801)^seed)>>>0);
@@ -37,6 +37,7 @@ export function openCut(w,name){
 }
 export const breach=w=>openCut(w,'breach');
 export const diversion=w=>openCut(w,'divert');
+export const basinGate=w=>openCut(w,'basin');
 export const lowerSluice=w=>openCut(w,'lower');
 export function brush(w,x,y,z,r,m){
  r=Math.min(9,Math.max(1,r|0));m=[AIR,ROCK,SAND,WATER].includes(m)?m:AIR;
@@ -56,6 +57,7 @@ export function step(w,passes=3){
  w.next.fill(0);
  let moved=0,active=0;
  for(const on of w.awake)active+=on;
+ if(!active)return {tick:t,moved,active,eroded:w.eroded};
  function forActive(rev,job){
   for(let y=3;y<H-1;y++)for(let zi=1;zi<D-1;zi++){
    const z=rev&1?D-1-zi:zi;
@@ -130,7 +132,7 @@ export function tally(w){
   total+=n;if(n<255)partial++;
   if(x<46&&z>=32&&z<75)reservoir+=n;
   if(x>=50&&z<89)escaped+=n;
-  if(z>=79)diverted+=n;
+  if(z>=79&&z<122)diverted+=n;
   if(x>=95&&z>=40&&z<90)pooled+=n;
  }
  return {reservoir,escaped,diverted,pooled,total,partial};

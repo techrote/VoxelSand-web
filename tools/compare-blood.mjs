@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {performance} from 'node:perf_hooks';
-import {newQuarry,step,tally,breach,diversion,lowerSluice,brush,SAND,AIR} from '../src/sim.js';
+import {newQuarry,step,tally,breach,diversion,lowerSluice,basinGate,brush,SAND,AIR} from '../src/sim.js';
 import {openVoxelWasm} from '../src/blood-wasm.js';
 const bytes=await readFile(process.argv[2]??new URL('../src/vox-kernel.wasm',import.meta.url));
 const wasm=await openVoxelWasm(bytes);
@@ -14,11 +14,12 @@ function check(a,b,when){
    }
  }
 }
-for(const [label,passes] of [['closed',3],['single-pass',1],['cascade',3],['divert',3],['lower',3],['brush',3]]){
+for(const [label,passes] of [['closed',3],['single-pass',1],['cascade',3],['divert',3],['lower',3],['brush',3],['deep-basin',3]]){
  const a=newQuarry(),b=wasm.bind(newQuarry()),initial=tally(a).total;
  let js=0,blood=0,early;
  check(a,b,label+' start');
- if(label!=='closed'){breach(a);breach(b);}
+ if(label!=='closed'&&label!=='deep-basin'){breach(a);breach(b);}
+ if(label==='deep-basin'){basinGate(a);basinGate(b);}
  for(let t=1;t<=144;t++){
    if(t===13&&label==='divert'){diversion(a);diversion(b);}
    if(t===36&&label==='lower'){lowerSluice(a);lowerSluice(b);}

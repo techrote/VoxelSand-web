@@ -1,29 +1,29 @@
 namespace vox.kernel
-pub fn root() -> u64 { 2 }
+pub fn root() -> u64 { 3 }
 @export("vox_abi")
-pub fn abi() -> u32 { 2 }
-const N: u64 = 1572864
-const C: u64 = 384
-const W: i32 = 128
-const H: i32 = 96
-const D: i32 = 128
-const PLANE: i32 = 12288
+pub fn abi() -> u32 { 3 }
+const N: u64 = 4128768
+const C: u64 = 1008
+const W: i32 = 192
+const H: i32 = 112
+const D: i32 = 192
+const PLANE: i32 = 21504
 
 fn wake(mut next: [u8],x: i32,y: i32,z: i32) {
     let xx=x>>4
     let yy=y>>4
     let zz=z>>4
-    let s=(xx+yy*8+zz*48).to_u64()
+    let s=(xx+yy*12+zz*84).to_u64()
     let a=x&15
     let b=y&15
     let c=z&15
     next[s]=1
     if a==0 && xx>0 {next[s-1]=1}
-    if a==15 && xx<7 {next[s+1]=1}
-    if b==0 && yy>0 {next[s-8]=1}
-    if b==15 && yy<5 {next[s+8]=1}
-    if c==0 && zz>0 {next[s-48]=1}
-    if c==15 && zz<7 {next[s+48]=1}
+    if a==15 && xx<11 {next[s+1]=1}
+    if b==0 && yy>0 {next[s-12]=1}
+    if b==15 && yy<6 {next[s+12]=1}
+    if c==0 && zz>0 {next[s-84]=1}
+    if c==15 && zz<11 {next[s+84]=1}
 }
 @overflow(wrap)
 fn direction(x:i32,y:i32,z:i32,s:u32)->i32 {
@@ -40,16 +40,17 @@ pub fn vox_step(mut a:[u8], mut f:[u8], mut seen:[u32], mut wet:[u8], awake:[u8]
     }
     let active:u64=0
     for i:u64 in 0..C {active=active+awake[i].to_u64();next[i]=0}
+    if active==0 {return 0}
     let moved:u64=0
     let eroded:u64=0
     let dx=[1i32,-1,0,0]
     let dz=[0i32,0,1,-1]
-    for y:i32 in 3..95 {
-        for zi:i32 in 1..127 {
+    for y:i32 in 3..H-1 {
+        for zi:i32 in 1..D-1 {
             let z=if (tick&1)!=0 {D-1-zi} else {zi}
-            for xc:i32 in 0..8 {
-                let c=if (tick&2)!=0 {7-xc} else {xc}
-                let chunk=(c+(y>>4)*8+(z>>4)*48).to_u64()
+            for xc:i32 in 0..12 {
+                let c=if (tick&2)!=0 {11-xc} else {xc}
+                let chunk=(c+(y>>4)*12+(z>>4)*84).to_u64()
                 if (awake[chunk]|next[chunk])==0 {continue}
                 let lo=max(1,c*16)
                 let hi=min(W-1,(c+1)*16)
@@ -58,9 +59,9 @@ pub fn vox_step(mut a:[u8], mut f:[u8], mut seen:[u32], mut wet:[u8], awake:[u8]
                     let i=(x+y*W+z*PLANE).to_u64()
                     let m=a[i]
                     if seen[i]==tick || (m!=2 && m!=4) {continue}
-                    let b=i-128
+                    let b=i-W.to_u64()
                     if m==4 {
-                        let contact=f[b]>48 || f[i+128]>48
+                        let contact=f[b]>48 || f[i+W.to_u64()]>48
                         let exposed=a[b]==0
                         for k:u64 in 0..4 {
                             let j=(i.to_i32()+dx[k]+dz[k]*PLANE).to_u64()
@@ -86,7 +87,7 @@ pub fn vox_step(mut a:[u8], mut f:[u8], mut seen:[u32], mut wet:[u8], awake:[u8]
                             let zz=z+dz[n]
                             if xx<1 || xx>=W-1 || zz<1 || zz>=D-1 {continue}
                             let j=(i.to_i32()+dx[n]+dz[n]*PLANE).to_u64()
-                            if a[j]==0 && a[j-128]==0 {to=j.to_i32()-128;nx=xx;nz=zz;break}
+                            if a[j]==0 && a[j-W.to_u64()]==0 {to=j.to_i32()-W;nx=xx;nz=zz;break}
                         }
                     }
                     if to>=0 {
@@ -101,12 +102,12 @@ pub fn vox_step(mut a:[u8], mut f:[u8], mut seen:[u32], mut wet:[u8], awake:[u8]
     }
     for pass:u32 in 0..passes {
         let rev=tick+pass
-        for y:i32 in 3..95 {
-            for zi:i32 in 1..127 {
+        for y:i32 in 3..H-1 {
+            for zi:i32 in 1..D-1 {
                 let z=if (rev&1)!=0 {D-1-zi} else {zi}
-                for xc:i32 in 0..8 {
-                    let c=if (rev&2)!=0 {7-xc} else {xc}
-                    let chunk=(c+(y>>4)*8+(z>>4)*48).to_u64()
+                for xc:i32 in 0..12 {
+                    let c=if (rev&2)!=0 {11-xc} else {xc}
+                    let chunk=(c+(y>>4)*12+(z>>4)*84).to_u64()
                     if (awake[chunk]|next[chunk])==0 {continue}
                     let lo=max(1,c*16)
                     let hi=min(W-1,(c+1)*16)
@@ -115,7 +116,7 @@ pub fn vox_step(mut a:[u8], mut f:[u8], mut seen:[u32], mut wet:[u8], awake:[u8]
                         let i=(x+y*W+z*PLANE).to_u64()
                         let amount=f[i].to_i32()
                         if amount==0 {continue}
-                        let b=i-128
+                        let b=i-W.to_u64()
                         if a[b]==0 && f[b]<255 {
                             let n=min(amount,255-f[b].to_i32())
                             f[b]=(f[b].to_i32()+n).to_u8()
@@ -123,7 +124,7 @@ pub fn vox_step(mut a:[u8], mut f:[u8], mut seen:[u32], mut wet:[u8], awake:[u8]
                             wake(mut next,x,y,z);wake(mut next,x,y-1,z)
                         }
                         if amount<=3 {continue}
-                        let head=f[i+128].to_i32()>>2
+                        let head=f[i+W.to_u64()].to_i32()>>2
                         let order=direction(x,y,z,(seed.to_u64()+tick.to_u64()*29+pass.to_u64()*7).to_u32())
                         for k:i32 in 0..4 {
                             if amount<=3 {break}
@@ -133,11 +134,11 @@ pub fn vox_step(mut a:[u8], mut f:[u8], mut seen:[u32], mut wet:[u8], awake:[u8]
                             if nx<1 || nx>=W-1 || nz<1 || nz>=D-1 {continue}
                             let j=(i.to_i32()+dx[n]+dz[n]*PLANE).to_u64()
                             if a[j]!=0 || f[j]>=255 {continue}
-                            let diff=amount+head-f[j].to_i32()-(f[j+128].to_i32()>>2)
+                            let diff=amount+head-f[j].to_i32()-(f[j+W.to_u64()].to_i32()>>2)
                             if diff<=5 {continue}
                             let cap=255-f[j].to_i32()
                             let qty=min(min(amount,cap),min(96,diff>>1))
-                            if a[j-128]==0&&f[j-128]<160 {
+                            if a[j-W.to_u64()]==0&&f[j-W.to_u64()]<160 {
                                 qty=min(min(amount,cap),min(112,max(qty,amount>>1)))
                             }
                             if qty<=2 {continue}
