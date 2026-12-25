@@ -15,8 +15,8 @@ function setSlice(n){
  cursor=null;dirty=true;
 }
 function onKey(e){
- if(e.repeat||['INPUT','SELECT','BUTTON'].includes(e.target?.tagName))return;
- if(e.code==='Space'){e.preventDefault();command('run');}
+ if(e.repeat||['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName))return;
+ if(e.code==='Space'&&e.target?.tagName!=='BUTTON'){e.preventDefault();command('run');}
  if(e.key==='b'||e.key==='B')command('breach');
  if(e.key==='r'||e.key==='R')command('reset');
  if('1234'.includes(e.key)&&e.key.length===1)setTool(Number(e.key)-1);

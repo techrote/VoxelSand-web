@@ -9,7 +9,7 @@ onmessage=({data:m})=>{
  switch(m.type){
   case 'reset':world=newQuarry(m.seed??1027);running=false;stat={tick:0,active:0,moved:0,eroded:0};break;
   case 'run':running=!running;break;
-  case 'step':stat=step(world);break;
+  case 'step':running=false;stat=step(world);break;
   case 'breach':breach(world);running=true;break;
   case 'divert':diversion(world);break;
   case 'brush':brush(world,...m.xyz,m.radius,m.material??AIR);break;
