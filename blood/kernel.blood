@@ -1,0 +1,44 @@
+namespace vox.kernel
+pub fn root() -> u64 { 1 }
+
+@export("vox_cell_down")
+pub fn cell_down(material: u32, below: u32) -> u32 {
+    if (material == 2 && (below == 0 || below == 3)) || (material == 3 && below == 0) {
+        1
+    } else {
+        0
+    }
+}
+
+// Return three non-overlapping 20-bit counters (reservoir, east, south).
+// The V1 snapshot is x-fastest, then y, then z. The length guard is part of the ABI.
+@export("vox_water_zones")
+pub fn water_zones(data: [u8]) -> u64 {
+    if data.len() != 442368 {
+        return 0
+    }
+    let reservoir: u64 = 0
+    let east: u64 = 0
+    let south: u64 = 0
+    for i in 0..data.len() {
+        if data[i] == 3 {
+            let x = i % 96
+            let z = i / 6144
+            if x < 35 && z >= 21 && z < 50 { reservoir = reservoir + 1 }
+            if x >= 40 && z < 53 { east = east + 1 }
+            if z >= 53 { south = south + 1 }
+        }
+    }
+    reservoir | (east << 20) | (south << 40)
+}
+
+test "sand can trade places with water but water cannot displace sand" {
+    assert cell_down(2, 3) == 1
+    assert cell_down(3, 2) == 0
+    assert cell_down(3, 0) == 1
+    assert cell_down(1, 0) == 0
+}
+
+test "wrong ABI length yields no counts" {
+    assert water_zones([]) == 0
+}
