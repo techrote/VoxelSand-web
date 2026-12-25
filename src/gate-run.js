@@ -56,9 +56,9 @@ export const total=run=>run.time+run.hits*.65;
 export const rating=run=>run.route==='UNDER'&&run.hits===0&&total(run)<12?'GOLD':total(run)<21?'SILVER':'BRONZE';
 export function instruction(run){
  return run.hint||({
-  loading:'Setting a fresh course…',dive:'Dive to the amber valve. W forward, Q down.',
+  loading:'Setting a fresh course…',dive:'Dive to the amber valve. W forward, Ctrl down.',
   valve:'Valve in reach. Press F to open the real floodgate.',
-  opening:'Opening the floodgate…',cross:'Thread the gap or ride over the rim. Shift to jet, Space to brake.',
+  opening:'Opening the floodgate…',cross:'Thread the gap or ride over the rim. Shift to jet, X to brake.',
   low:'Stay low and follow the channel to the first frame.',
   bank:'Bank hard right. A short jet burst pays off here.',
   lift:'Pull up through the violet frame. Brake if you overshoot.',

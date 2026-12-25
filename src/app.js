@@ -1,26 +1,35 @@
-import {makePod,advancePod,podCameraRange,podWet} from './pod.js';
+import {makePod,advancePod,podCameraRange,podWet,flightVector} from './pod.js';
 import * as gate from './gate-run.js';
-import {W,H,D,CLASSIC,ORIGIN,BrickView} from './world-size.js';
+import {W,H,D,CLASSIC,PRISM,ORIGIN,BrickView} from './world-size.js';
 import {makeGpuRenderer} from './webgpu.js';
 import {makeRenderer,camera,pick} from './render.js';
 const $=s=>document.querySelector(s),canvas=$('#quarry');
 const toolList=[...document.querySelectorAll('[data-tool]')];
 const mat=toolList.map(b=>Number(b.dataset.material));
 const dim=[W,H,D],axisNames=['X','Y','Z'];
-const home=[W*.47,CLASSIC?13:105,D*.48];
+const home=PRISM?[384,86,384]:[W*.47,CLASSIC?13:105,D*.48];
 const site=(x,y,z)=>[x+ORIGIN[0],y,z+ORIGIN[2]];
 const baseRange=CLASSIC?325:1150;
-$('#world-name').textContent=CLASSIC?'Split Basin':'Atlas Quarry';
+$('#world-name').textContent=CLASSIC?'Split Basin':PRISM?'Prism Reach':'Atlas Quarry';
 $('#world-size').textContent=W+' × '+H+' × '+D;
-$('#world-code').textContent=CLASSIC?'Q-03':'Q-04';
+$('#world-code').textContent=CLASSIC?'Q-03':PRISM?'Q-05':'Q-04';
 document.querySelectorAll('[data-mega]').forEach(b=>{if(CLASSIC)b.hidden=true;});
+document.querySelectorAll('[data-atlas]').forEach(b=>{if(PRISM||CLASSIC)b.hidden=true;});
+$('#map-link').href=PRISM?'./':'?map=prism';
+$('#map-link').textContent=PRISM?'Atlas Quarry':'Explore Prism Reach';
+if(PRISM){
+ for(const [id,label] of Object.entries({breach:'Unseal amber lock',divert:'Open west weir',lower:'Drain cobalt pool',basin:'Open underpass grate',upper:'Tip the sky cistern',section:'Sunshaft',cavern:'Amber galleries',lake:'Cobalt vault',depth:'Underpass section',vault:'Limestone Lantern',spires:'Marble needles',ice:'Moss terrace',summit:'Sky cistern',recover:'Return to sunshaft'}))$('#'+id).textContent=label;
+ $('#map-help').textContent='Start at the sunshaft. Follow the amber arches down to the flooded cobalt vault, or fly above the ridges to the sky cistern.';
+ const labels=['Step','Eroded grains','Sky cistern','Open rift','Cobalt vault'];document.querySelectorAll('.readout small').forEach((e,i)=>e.textContent=labels[i]);
+}
 const held=new Set(),touch=new Map(),pointers=new Map();
 let pilot=false,pod=null,lamp=false,fog=1.65,orbitDistance=14,previousReadout=0;
+let lookDenied=false,softLook=false,lookLast=null;
 let trial=null,trialSerial=0,best=Infinity,sandboxFlight=null,zoomFov=.49;
 try{const saved=Number(localStorage.getItem(gate.bestKey));if(saved>0)best=saved;}catch{}
 const trialLocks=['run','step','reset','breach','divert','lower','basin','upper','recover','section','cavern','whole','lake','depth','axis','slice','vault','spires','ice','summit'];
 function trialUI(){
- const card=$('#gate-card');card.hidden=!trial;$('#gate-launch').hidden=CLASSIC||!!trial;
+ const card=$('#gate-card');card.hidden=!trial;$('#gate-launch').hidden=CLASSIC||PRISM||!!trial;
  if(!trial){$('#gate-marker').hidden=true;return;}
  card.dataset.stage=trial.stage;
  $('#gate-time').textContent=gate.total(trial).toFixed(2)+'s';
@@ -66,9 +75,12 @@ function setSlice(n){
  cursor=null;dirty=true;
 }
 function onKey(e){
- if(['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName)||e.metaKey||e.ctrlKey||e.altKey)return;
- if(pilot&&(e.code==='ShiftLeft'||e.code==='ShiftRight'))held.add(e.code);
- if(pilot&&e.code==='Space'){e.preventDefault();held.add('Space');return;}
+ if(e.code==='Escape'&&softLook){softLook=false;canvas.dataset.look='off';$('#look-lock').textContent='Lock mouse-look';return;}
+ if(['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName)||e.metaKey||e.altKey)return;
+ if(pilot&&['ShiftLeft','ShiftRight','Space','ControlLeft','ControlRight','KeyC','KeyX'].includes(e.code)){
+  e.preventDefault();held.add(e.code);return;
+ }
+ if(e.ctrlKey&&!(pilot&&moves.has(e.code)))return;
  if(trial&&e.code==='KeyF'){e.preventDefault();if(!e.repeat)$('#gate-cut').click();return;}
  if(trial&&e.code==='KeyR'){e.preventDefault();if(!e.repeat)$('#gate-retry').click();return;}
  if(trial&&['KeyB','Home'].includes(e.code)){e.preventDefault();return;}
@@ -91,6 +103,7 @@ try {
  if(!render)render=makeRenderer(canvas);
  $('#backend').textContent=mode+' / worker simulation';
  const workerURL=new URL(CLASSIC?'./worker.js':'./world-worker.js',import.meta.url);
+ if(PRISM)workerURL.searchParams.set('map','prism');
  if(new URLSearchParams(location.search).get('sim')==='js')workerURL.searchParams.set('sim','js');
  worker=new Worker(workerURL,{type:'module'});
  worker.onerror=e=>fail(e.message||'Worker failed');
@@ -119,18 +132,20 @@ try {
  function fly(on){
   if(on&&!cells)return;
   pilot=on;held.clear();touch.clear();cursor=null;dirty=true;
+  $('#look-lock').hidden=!on;
+  if(!on){softLook=false;if(document.pointerLockElement===canvas)document.exitPointerLock();}
   $('#pilot').textContent=on?'Leave pod':'Pilot survey pod';
   $('#pilot').setAttribute('aria-pressed',String(on));
   $('#pod-hud').hidden=!on;$('#flight-pad').hidden=!on;
   $('#camera-keys').hidden=on;
   if(on){
    pod??=makePod(cells);pod.vel.fill(0);axis=2;$('#axis').value=2;$('#slice').max=D;setSlice(D);
-   yaw=.37;pitch=.29;orbitDistance=14;
+   yaw=PRISM?0:.37;pitch=PRISM?.14:.29;orbitDistance=14;
    focus=[pod.pos[0],pod.pos[1]+.42,pod.pos[2]];zoom=orbitDistance;
   }
  }
  function startTrial(){
-  if(!cells||CLASSIC)return;
+  if(!cells||CLASSIC||PRISM)return;
   if(!trial)sandboxFlight={pilot,pod,yaw,pitch,zoom,focus:[...focus],axis,slice,orbitDistance};
   trial=gate.newRun(++trialSerial);fly(true);
   pod=makePod(null,gate.TRIAL_START);yaw=0;pitch=.24;orbitDistance=11;zoom=11;
@@ -152,6 +167,31 @@ try {
  $('#gate-retry').onclick=startTrial;
  $('#gate-cut').onclick=()=>{if(trial&&gate.armGate(trial,pod)){command('missionCut',{id:trial.id});trialUI();}};
  $('#pilot').onclick=()=>trial?exitTrial():fly(!pilot);
+ function lockLook(){
+  if(!pilot||document.pointerLockElement===canvas)return;
+  canvas.dataset.look='pending';
+  const warn=()=>{lookDenied=true;if(pilot){softLook=true;lookLast=null;canvas.dataset.look='soft';$('#look-lock').textContent='Cursor look / Esc';}};
+  try{const request=canvas.requestPointerLock?.();if(request?.catch)request.catch(warn);else if(!canvas.requestPointerLock)warn();setTimeout(()=>{if(pilot&&document.pointerLockElement!==canvas&&canvas.dataset.look==='pending')warn();},350);}catch{warn();}
+ }
+ $('#look-lock').onclick=()=>{if(softLook){softLook=false;canvas.dataset.look='off';$('#look-lock').textContent='Lock mouse-look';return;}lookDenied=false;lockLook();};
+ document.addEventListener('pointerlockchange',()=>{
+  const locked=document.pointerLockElement===canvas;
+  canvas.dataset.look=locked?'locked':'off';softLook=false;
+  $('#look-lock').textContent=locked?'Mouse-look · Esc':'Lock mouse-look';
+  $('#look-lock').setAttribute('aria-pressed',String(locked));
+  if(locked)lookDenied=false;else held.clear();
+ });
+ document.addEventListener('pointerlockerror',()=>{if(pilot){lookDenied=true;softLook=true;lookLast=null;canvas.dataset.look='soft';$('#look-lock').textContent='Cursor look / Esc';}});
+ document.addEventListener('mousemove',e=>{
+  if(!pilot||(document.pointerLockElement!==canvas&&(!softLook||e.target!==canvas)))return;
+  let dx=e.movementX,dy=e.movementY;
+  if(softLook){
+   const point=[e.clientX,e.clientY];
+   if(!lookLast){lookLast=point;return;}
+   dx=point[0]-lookLast[0];dy=point[1]-lookLast[1];lookLast=point;
+  }
+  yaw-=dx*.0035;pitch=clamp(pitch+dy*.0035,-1.49,1.49);dirty=true;
+ });
  $('#recover').onclick=()=>{if(!cells)return;pod=makePod(cells);fly(true);};
  $('#lamp').onchange=e=>{lamp=e.target.checked;dirty=true;};
  $('#fog').oninput=e=>{fog=Number(e.target.value);$('#fogVal').textContent=fog.toFixed(1)+'×';dirty=true;};
@@ -181,6 +221,16 @@ try {
  $('#spires').onclick=()=>viewZ(D,.38,.32,275,[515,85,149]);
  $('#ice').onclick=()=>viewZ(D,.32,.38,215,[170,24,571]);
  $('#summit').onclick=()=>viewZ(D,.63,.46,155,[663,380,588]);
+ if(PRISM){
+  $('#section').onclick=()=>viewZ(D,.32,.41,140,[385,90,451]);
+  $('#cavern').onclick=()=>viewZ(D,.015,.15,41,[385,53,357]);
+  $('#lake').onclick=()=>viewZ(D,-.46,.41,158,[380,36,289]);
+  $('#depth').onclick=()=>viewZ(341,.36,.30,150,[379,34,300]);
+  $('#vault').onclick=()=>viewZ(D,-.57,.39,145,[270,49,422]);
+  $('#spires').onclick=()=>viewZ(D,.43,.35,170,[494,69,333]);
+  $('#ice').onclick=()=>viewZ(D,.69,.41,140,[496,118,481]);
+  $('#summit').onclick=()=>viewZ(D,.52,.38,125,[522,317,188]);
+ }
  $('#pan').onchange=e=>canvas.classList.toggle('pan-mode',e.target.checked);
  window.addEventListener('keydown',onKey);
  window.addEventListener('keyup',e=>held.delete(e.code));
@@ -193,7 +243,8 @@ try {
  const pair=()=>[...pointers.values()].slice(0,2);
  const spread=([a,b])=>({x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(3,Math.hypot(a.x-b.x,a.y-b.y))});
  canvas.addEventListener('pointerdown',e=>{
-   if(e.button>2)return;
+   if(e.button>2||document.pointerLockElement===canvas)return;
+   if(pilot&&!lookDenied&&e.button===0&&e.pointerType==='mouse'){lockLook();return;}
    canvas.setPointerCapture(e.pointerId);
    pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
    if(pointers.size===1)start={x:e.clientX,y:e.clientY,id:e.pointerId,drag:false,
@@ -202,6 +253,7 @@ try {
    e.preventDefault();
  });
  canvas.addEventListener('pointermove',e=>{
+   if(document.pointerLockElement===canvas||softLook)return;
    const old=pointers.get(e.pointerId);
    if(old)pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
    if(pinch&&pointers.size>=2&&old){
@@ -235,7 +287,7 @@ try {
  canvas.addEventListener('pointerup',e=>endPointer(e,false));
  canvas.addEventListener('pointercancel',e=>endPointer(e,true));
  canvas.addEventListener('lostpointercapture',e=>endPointer(e,true));
- canvas.addEventListener('pointerleave',()=>{if(!start){cursor=null;dirty=true;}});
+ canvas.addEventListener('pointerleave',()=>{lookLast=null;if(!start){cursor=null;dirty=true;}});
  canvas.addEventListener('contextmenu',e=>e.preventDefault());
  canvas.addEventListener('auxclick',e=>e.preventDefault());
  canvas.addEventListener('wheel',e=>{
@@ -248,12 +300,14 @@ try {
   if(pilot||held.size){
     const tap=[...touch.values()];
     const k=(...keys)=>keys.some(x=>held.has(x)||tap.includes(x))?1:0;
-    const x=k('KeyD','ArrowRight')-k('KeyA','ArrowLeft'),z=k('KeyW','ArrowUp')-k('KeyS','ArrowDown'),y=k('KeyE')-k('KeyQ');
+    const x=k('KeyD','ArrowRight')-k('KeyA','ArrowLeft'),z=k('KeyW','ArrowUp')-k('KeyS','ArrowDown');
+    const y=pilot?k('Space')-k('ControlLeft','ControlRight','KeyC'):k('KeyE')-k('KeyQ');
     const right=[Math.cos(yaw),0,-Math.sin(yaw)],forward=[-Math.sin(yaw),0,-Math.cos(yaw)];
     if(pilot){
      if(!trial||!['loading','result'].includes(trial.stage)){
-      if(advancePod(pod,cells,[right[0]*x+forward[0]*z,y,right[2]*x+forward[2]*z],dt,
-           !!k('ShiftLeft','ShiftRight'),!!k('Space')))dirty=true;
+      const [mx,my,mz]=flightVector(yaw,pitch,x,y,z);
+      if(advancePod(pod,cells,[mx,my,mz],dt,
+           !!k('ShiftLeft','ShiftRight'),!!k('KeyX')))dirty=true;
       if(trial&&gate.advanceRun(trial,pod,dt,!!(x||y||z))){
        const score=gate.total(trial);
        if(score<best){best=score;try{localStorage.setItem(gate.bestKey,String(best));}catch{}}
@@ -276,6 +330,7 @@ try {
       $('#pod-medium').textContent=pod.wet?'SUBMERGED':'AIRBORNE';
       $('#pod-pos').textContent=pod.pos.map(v=>v.toFixed(1)).join(' / ');
       $('#pod-speed').textContent=Math.hypot(...pod.vel).toFixed(1)+' v/s';
+      $('#pod-aim').textContent='Pitch '+Math.round(-pitch*180/Math.PI)+' deg';
       $('#jet-fuel').value=pod.charge;
       if(trial)trialUI();
       canvas.parentElement.style.setProperty('--hit',pod.hit.toFixed(2));

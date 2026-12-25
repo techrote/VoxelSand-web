@@ -8,23 +8,28 @@ npm start
 
 Open **http://127.0.0.1:41877** on that computer. Node 20+; no dependencies to install. Use `npm start -- 41911` for another port.
 
-- **Play/Pause** (Space) controls time without editing anything. **Breach the dam** (B) and the three other cuts work while paused or running without changing that state. **Step** advances one tick; **Reset** (R) restores the original terrain.
+- **Play/Pause** (Space while not piloting) controls time without editing anything. **Breach the dam** (B) and the three other cuts work while paused or running without changing that state. **Step** advances one tick; **Reset** (R) restores the original terrain.
 - Drag to orbit, middle-/Shift-drag to pan, and scroll to zoom towards the pointer. WASD or arrows slide the camera; Q/E lower or raise it; Home frames the world. On touch, drag to orbit and use two fingers to pan and pinch to zoom, or enable **Drag to pan** for one finger. Tap/click to edit, with keys 1–4 selecting tools. A drag or pinch does not edit terrain.
 - **Quick cutaway**, **Survey north cave**, and **Basin section** change the view only. **Deep basin** is the water close-up. The bed is not editable.
 - The regional counters show equivalent full-cell volumes, rounded, not flow rates. The lower basin is a subset of the east region.
 
 ## Survey pod
 
-Click **Pilot survey pod** or press **P** to fly above the deep basin. Use **WASD** or the arrows to steer relative to the camera, **Q/E** to dive/rise, and **Shift** to use the rechargeable jet, and **Space** to brake. Drag to orbit the pod and scroll to change chase distance. Touch screens have hold-to-fly buttons. The pod collides with the live voxel terrain, can fly through newly excavated openings, and gains drag in water. Its camera retracts against solid banks. **Recover at deep basin** returns the pod to the buoy without editing terrain or resetting the simulation.
+Click **Pilot survey pod** or press **P**. **WASD** and the arrows thrust along the view, including its pitch. **Space** rises, **Ctrl** or **C** dives, **Shift** engages the rechargeable jet, and **X** brakes. Click the viewport or **Lock mouse-look**; **Esc** releases the mouse. If pointer lock is unavailable, cursor-look follows mouse movement inside the viewport. Scroll adjusts chase distance and touch screens have hold-to-fly buttons. The pod collides with live terrain, can fly through newly excavated openings, and gains drag in water. Recover returns the pod to the local spawn without editing terrain or resetting the simulation.
 
 **L** toggles the pod's optional searchlight, off by default. Fixed warm and cool projectors above the basins cast directional light down through the room mist. **Volume density** adjusts both low-lying quarry mist and water extinction. The pod is a separate player object, so steering it does not advance or perturb the liquid solver.
 
 ## Gatecrash · timed pod trial
-From Atlas Quarry choose **Play Gatecrash**. **WASD** thrust, **Q/E** dive/rise, **Shift** hold to jet, **Space** airbrake. The pod carries speed, banks under lateral input and rebounds off rock. Jet charge refills after release; braking recharges it faster. **L** still toggles the optional lamp.
+From Atlas Quarry choose **Play Gatecrash**. **WASD** thrust relative to the view, **Space** rise, **Ctrl** or **C** dive, **Shift** jet, and **X** airbrake. The pod carries speed, banks under lateral input and rebounds off rock. Jet charge refills after release; braking recharges it faster. **L** still toggles the optional lamp.
 
 Dive to the amber valve and press **F**. That opens the same editable quarry floodgate and starts the live water simulation. Take the submerged opening or climb directly over the rim, then skim the low gate, bank right, climb through the lift ring, and cut left into extraction. Wall impacts add 0.65 seconds each; Gold needs a clean under-gate run below 12 seconds. The displayed best saves to this browser. **R** resets the trial, and **Exit Gatecrash** restores the exact previous sandbox state without erasing your edits.
 
 The core game direction is short flood-control stunt runs: change the terrain to open a line, commit to a fast approach, then decide whether to spend the remaining jet on the exit or on a recovery. Next candidates are the summit spill for vertical momentum and the ice gardens for timed drainage/route choice, not longer empty travel between beacons.
+
+## Prism Reach
+Open `?map=prism` or choose **Explore Prism Reach**. The new 768 x 448 x 768 map is separate from Atlas Quarry and the classic fixture. Spawn on the sunshaft rim, dive through the amber arches into the flooded cobalt vault, or bank through marble needles and climb to a high cistern. Eight camera presets grant a quick look; the player can fly continuously between the landmarks. Five existing sandbox actions now operate separate authored Prism gates, with Play still independent.
+
+The large-world palette adds limestone, obsidian, amber glass, moss, silt, marble, ceramic and cobalt. Amber glass is translucent, but remains solid to the simulation and player. Silt settles slower than sand. Moss is decorative, not a growth simulation. The brick texture holds 16-bit draw values so new opaque and transparent materials cannot alias liquid fill.
 
 ## Atlas Quarry
 Default Q-04 is a single 768 x 448 x 768 world (264,241,152 addressable voxels, 4x the previous length on each axis). Its landmarks include the original Split Basin, copper spires and elevated glass bridges, the quartz vault, ice gardens, and a summit cistern with an independently diggable spillgate. The view buttons jump the camera, not the world or its simulation.

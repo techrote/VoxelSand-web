@@ -35,7 +35,8 @@ fn surfaceWave(p:vec2f)->vec3f{
  let grad=vec2f(.8*b.y+.6*b.z,-.6*b.y+.8*b.z);
  return vec3f(.29*a.x+.049*b.x,.245*a.y+.052*grad.x,.245*a.z+.052*grad.y);
 }
-fn isBank(m:u32)->bool{return m>0u&&m<16u;}
+fn isBank(m:u32)->bool{return m>0u&&(m<16u||m>=256u);}
+fn isWater(m:u32)->bool{return m>=16u&&m<256u;}
 fn waterFill(m:u32)->f32{return clamp(f32(m-16u)/239.,.004,1.);}
 fn stone(m:u32)->vec3f{
  if(m==1u){return vec3f(.28,.32,.35);}
@@ -49,6 +50,14 @@ fn stone(m:u32)->vec3f{
  if(m==12u){return vec3f(.52,.43,.70);}
  if(m==13u){return vec3f(.47,.73,.82);}
  if(m==14u){return vec3f(.12,.17,.20);}
+ if(m==15u){return vec3f(.65,.57,.41);}
+ if(m==256u){return vec3f(.079,.055,.115);}
+ if(m==257u){return vec3f(.85,.49,.17);}
+ if(m==258u){return vec3f(.14,.31,.175);}
+ if(m==259u){return vec3f(.42,.30,.22);}
+ if(m==260u){return vec3f(.70,.68,.66);}
+ if(m==261u){return vec3f(.63,.75,.71);}
+ if(m==262u){return vec3f(.15,.38,.67);}
  if(m==7u){return vec3f(.50,.37,.25);}
  return vec3f(.14,.21,.24);
 }
@@ -253,10 +262,10 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
    let nextT=select(boundary,actor.d,actorHere);
    var below=0u;
    if(m==0u&&v.extra.z>.0&&p.y>0&&rd.y<.30){below=material(p-vec3i(0,1,0));}
-   if(m!=0u||below>=215u) {
+   if(m!=0u||(isWater(below)&&below>=215u)) {
      let salt=fract(sin(dot(vec3f(p),vec3f(41.73,91.07,12.13)))*43758.5453);
      let hit=rayStart+rd*t;
-     if(m>=16u||below>=215u) {
+     if(isWater(m)||(isWater(below)&&below>=215u)) {
        let raised=m==0u;
        let base=p-vec3i(0,select(0,1,raised),0);
        let surface=raised||material(p+vec3i(0,1,0))==0u;
@@ -335,20 +344,25 @@ fn reflectedScene(origin:vec3f,dir:vec3f)->vec3f{
         let scatter=mix(vec3f(.012,.068,.099),vec3f(.038,.233,.273),exp(-wetDepth*.15))+beam*.34;
         c+=tr*scatter*(1.-transmission);tr*=transmission;wetDepth+=depth;
        }
-     } else if(m==10u){
+     } else if(m==10u||m==257u){
+       let amber=m==257u;
        let sheen=.023+.064*pow(1.-clamp(abs(dot(n,rd)),0.,1.),3.);
-       c+=tr*vec3f(.40,.69,.75)*sheen;
-       tr*=exp(-max(.004,nextT-t)*vec3f(.16,.048,.027));
+       c+=tr*select(vec3f(.40,.69,.75),vec3f(.81,.52,.21),amber)*sheen;
+       tr*=exp(-max(.004,nextT-t)*select(vec3f(.16,.048,.027),vec3f(.027,.086,.24),amber));
      } else {
        var tint=stone(m);
        tint*=((.45+.65*max(dot(n,normalize(vec3f(-.4,1.,.48))),0.))*
            (.93+.07*sin(f32(p.y)*.65+f32(p.x)*.082+f32(p.z)*.048))*(.94+.12*salt));
+       if(m==260u){
+        let drift=hit.y*.33+hit.x*.18+sin(hit.z*.105+sin(hit.x*.071))*.8;
+        tint*=1.-.22*pow(.5+.5*sin(drift*4.3),9.);
+       }
        let ax=u32(v.settings.x);
        if(p[ax]==i32(v.settings.y)-1&&n[ax]>.5){tint=mix(tint,vec3f(.66,.81,.75),.17);}
        if(v.cursor.x>=0.&&distance(vec3f(p)+.5,v.cursor.xyz)<=v.settings.z+.5){tint=mix(tint,vec3f(.78,1.,.66),.55);}
        let sideLit=vec3f(.073,.15,.19)*max(0.,dot(n,normalize(vec3f(.75,.32,-.57))));
        tint+=stone(m)*(sideLit+nearLights(hit,n));
-       if(m==11u||m==12u||m==13u){
+       if(m==11u||m==12u||m==13u||m==256u||m==260u||m==262u){
         let polish=pow(max(0.,dot(reflect(rd,n),skyPower())),select(18.,31.,m==11u));
         tint+=daylight(reflect(rd,n))*polish*select(.24,.37,m==11u);
        }
@@ -384,7 +398,7 @@ export async function makeGpuRenderer(canvas,onLoss){
  if(!context)throw new Error('WebGPU canvas unavailable');
  context.configure({device,format:fmt,alphaMode:'opaque'});
  const layout=brickAtlas();
- const tex=device.createTexture({dimension:'3d',size:CLASSIC?[W,H,D]:ATLAS,format:'r8uint',
+ const tex=device.createTexture({dimension:'3d',size:CLASSIC?[W,H,D]:ATLAS,format:CLASSIC?'r8uint':'r16uint',
    usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
  const pageTex=device.createTexture({dimension:'3d',size:CLASSIC?[1,1,1]:layout.dims,format:'r32uint',
    usage:GPUTextureUsage.TEXTURE_BINDING|GPUTextureUsage.COPY_DST});
@@ -398,7 +412,7 @@ export async function makeGpuRenderer(canvas,onLoss){
  const values=new Float32Array(52);
  let pending=null,busy=false,lastWave=-1;
  return {upload(a){pending=a;},uploadBricks(packets,reset){
-  const changed=layout.change(packets,reset,(origin,bytes)=>device.queue.writeTexture({texture:tex,origin},bytes,{bytesPerRow:16,rowsPerImage:16},[16,16,16]));
+  const changed=layout.change(packets,reset,(origin,bytes)=>device.queue.writeTexture({texture:tex,origin},bytes,{bytesPerRow:32,rowsPerImage:16},[16,16,16]));
   if(changed)device.queue.writeTexture({texture:pageTex},layout.pages,{bytesPerRow:layout.dims[0]*4,rowsPerImage:layout.dims[1]},layout.dims);
  },
  draw(cam,axis,slice,cursor,brush,time,optics=true,scene={}){

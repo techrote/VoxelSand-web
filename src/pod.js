@@ -1,7 +1,11 @@
 import {W,H,D,SPAWN,cellAt} from './world-size.js';
 const radius=.84;
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
-const solid=m=>m>0&&m<16;
+const solid=m=>m>0&&(m<16||m>=256);
+export function flightVector(yaw,pitch,right,up,forward){
+ const h=Math.cos(pitch)*forward;
+ return [Math.cos(yaw)*right-Math.sin(yaw)*h,up-Math.sin(pitch)*forward,-Math.sin(yaw)*right-Math.cos(yaw)*h];
+}
 export function podFits(vox,pos,r=radius){
  const [x,y,z]=pos;
  if(x-r<0||x+r>W||y-r<1||y+r>H||z-r<0||z+r>D)return false;
@@ -22,7 +26,7 @@ export function makePod(vox,start=SPAWN){
 export function podWet(vox,[x,y,z]){
  if(!vox||y<0||y>=H||x<0||x>=W||z<0||z>=D)return false;
  const m=cellAt(vox,Math.floor(x),Math.floor(y),Math.floor(z));
- return m>=16&&y%1<=Math.max(.004,(m-16)/239);
+ return m>=16&&m<256&&y%1<=Math.max(.004,(m-16)/239);
 }
 export function advancePod(pod,vox,vector,dt,jet=false,brake=false){
  const p=pod.pos,v=pod.vel;

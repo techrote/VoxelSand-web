@@ -41,6 +41,7 @@ vec3 roomLight(vec3 p,vec3 n,bool volume){
  }
  return c;
 }
+bool isWater(uint m){return m>=16u&&m<256u;}
 float podRay(vec3 eye,vec3 rd){
  if(Pod.w<.5||(Axis==0?Pod.x:Axis==1?Pod.y:Pod.z)>=float(Slice))return 1e6;
  vec3 q=eye-Pod.xyz,right=vec3(-Flight.y,0.,Flight.x),ahead=vec3(Flight.x,0.,Flight.y);
@@ -107,7 +108,7 @@ void main(){
    }
    uint m=material(p);
    float edge=min(side.x,min(side.y,side.z));
-   bool podHere=actor>=t-.003&&actor<=min(edge,far)&&(m==0u||m>=16u);
+   bool podHere=actor>=t-.003&&actor<=min(edge,far)&&(m==0u||isWater(m));
    float nextT=podHere?actor:edge;
    if(m!=0u){
      float grain=noise(p);
@@ -126,9 +127,17 @@ void main(){
      if(m==12u)shade=vec3(.52,.43,.70)*light;
      if(m==13u)shade=vec3(.47,.73,.82)*light;
      if(m==14u)shade=vec3(.12,.17,.20)*light;
+     if(m==15u)shade=vec3(.65,.57,.41)*light;
+     if(m==256u)shade=vec3(.079,.055,.115)*light;
+     if(m==257u)shade=vec3(.81,.52,.21)*light;
+     if(m==258u)shade=vec3(.14,.31,.175)*light;
+     if(m==259u)shade=vec3(.42,.30,.22)*light;
+     if(m==260u)shade=vec3(.70,.68,.66)*light*(1.-.22*pow(.5+.5*sin((hit.y*.33+hit.x*.18+sin(hit.z*.105)) *4.3),9.));
+     if(m==261u)shade=vec3(.63,.75,.71)*light;
+     if(m==262u)shade=vec3(.15,.38,.67)*light;
      shade+=shade*(podLamp(hit)+roomLight(hit,n,false));
      if(cut)shade=mix(shade,vec3(.66,.81,.75),.15+bevel*.08);
-     if(m>=16u){
+     if(isWater(m)){
        float top=float(p.y)+clamp(float(m-16u)/239.,.004,1.);
        float enter=t,leave=nextT;
        if(rd.y<-.0001)enter=max(t,(top-Eye.y)/rd.y);
@@ -142,7 +151,7 @@ void main(){
         float alpha=1.-exp(-(leave-enter)*.109*Flight.w-surface*.1);
         col+=water*tr*alpha;tr*=1.-alpha;
        }
-     }else if(m==10u){
+     }else if(m==10u||m==257u){
        float a=1.-exp(-max(.004,nextT-t)*.082);
        col+=shade*tr*a;tr*=1.-a;
      }else{
@@ -215,7 +224,7 @@ export function makeRenderer(canvas){
  const u={};for(const n of ['Vox','Pages','Origin','Res','Eye','Right','Up','Forward','Size','Cursor','Axis','Slice','Brush','Time','Zoom','Optics','Pod','Flight','Pose'])u[n]=gl.getUniformLocation(program,n);
  const layout=brickAtlas(),tex=gl.createTexture(),pageTex=gl.createTexture();gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_3D,tex);
  gl.pixelStorei(gl.UNPACK_ALIGNMENT,1);
- gl.texStorage3D(gl.TEXTURE_3D,1,gl.R8UI,...(CLASSIC?[W,H,D]:ATLAS));
+ gl.texStorage3D(gl.TEXTURE_3D,1,CLASSIC?gl.R8UI:gl.R16UI,...(CLASSIC?[W,H,D]:ATLAS));
  for(const f of [gl.TEXTURE_MIN_FILTER,gl.TEXTURE_MAG_FILTER])gl.texParameteri(gl.TEXTURE_3D,f,gl.NEAREST);
  gl.activeTexture(gl.TEXTURE1);gl.bindTexture(gl.TEXTURE_3D,pageTex);
  gl.texStorage3D(gl.TEXTURE_3D,1,gl.R32UI,...(CLASSIC?[1,1,1]:layout.dims));
@@ -226,7 +235,7 @@ export function makeRenderer(canvas){
   upload(a){gl.texSubImage3D(gl.TEXTURE_3D,0,0,0,0,W,H,D,gl.RED_INTEGER,gl.UNSIGNED_BYTE,a);},
   uploadBricks(packets,reset){
    gl.activeTexture(gl.TEXTURE0);
-   const table=layout.change(packets,reset,(origin,bytes)=>gl.texSubImage3D(gl.TEXTURE_3D,0,...origin,16,16,16,gl.RED_INTEGER,gl.UNSIGNED_BYTE,bytes));
+   const table=layout.change(packets,reset,(origin,bytes)=>gl.texSubImage3D(gl.TEXTURE_3D,0,...origin,16,16,16,gl.RED_INTEGER,gl.UNSIGNED_SHORT,bytes));
    if(table){gl.activeTexture(gl.TEXTURE1);gl.texSubImage3D(gl.TEXTURE_3D,0,0,0,0,...layout.dims,gl.RED_INTEGER,gl.UNSIGNED_INT,layout.pages);gl.activeTexture(gl.TEXTURE0);}
   },
   draw(cam,axis,slice,cursor,brush,time,optics=true,scene={}){

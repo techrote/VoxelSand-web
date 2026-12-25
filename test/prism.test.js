@@ -1,0 +1,31 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {flightVector,podWet} from '../src/pod.js';
+import {makeWorld,changes,brush,cut,sample,liquid,WORLD} from '../src/mega-world.js';
+import {BrickView} from '../src/world-size.js';
+import {OBSIDIAN,AMBER,SILT} from '../src/prism-map.js';
+test('forward follows the camera pitch, strafing stays horizontal, lift stays vertical',()=>{
+ const [x,y,z]=flightVector(Math.PI/2,-Math.PI/6,0,0,1);
+ assert.ok(Math.abs(x+Math.sqrt(3)/2)<1e-9&&Math.abs(y-.5)<1e-9&&Math.abs(z)<1e-9);
+ assert.deepEqual(flightVector(0,.5,1,0,0),[1,0,-0]);
+ assert.equal(flightVector(1,.9,0,1,0)[1],1);
+ assert.equal(flightVector(1,.9,0,-1,0)[1],-1);
+});
+test('Prism Reach has a clear sunshaft, a physically cuttable amber lock and independent dark solids',()=>{
+ const w=makeWorld(1027,true,'prism');
+ assert.equal(sample(w,385,114,498),0);
+ assert.equal(sample(w,385,67,422),0);
+ assert.equal(sample(w,385,52,352),AMBER);
+ assert.equal(liquid(w,380,35,285),255);
+ assert.ok(cut(w,'breach')>0);
+ assert.equal(sample(w,385,52,352),0);
+ const a=new BrickView(...WORLD);
+ assert.equal(brush(w,460,160,380,1,OBSIDIAN),7);
+ assert.equal(brush(w,470,160,380,1,SILT),7);
+ a.set(changes(w));
+ assert.equal(a.get(460,160,380),256);
+ assert.equal(a.get(470,160,380),259);
+ assert.equal(a.get(380,35,285),255);
+ assert.ok(cut(w,'lower')>0);
+ assert.equal(sample(w,389,28,258),0);
+});

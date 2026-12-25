@@ -1,7 +1,10 @@
-export const CLASSIC=typeof location==='undefined'||new URLSearchParams(location.search).get('map')==='classic';
+const mapParam=typeof location==='undefined'?'classic':new URLSearchParams(location.search).get('map');
+export const MAP=mapParam==='classic'?'classic':mapParam==='prism'?'prism':'atlas';
+export const CLASSIC=MAP==='classic';
+export const PRISM=MAP==='prism';
 export const W=CLASSIC?192:768,H=CLASSIC?112:448,D=W;
-export const ORIGIN=CLASSIC?[0,0,0]:[176,0,208];
-export const SPAWN=ORIGIN.map((o,i)=>o+[145,31.5,155][i]);
+export const ORIGIN=CLASSIC?[0,0,0]:PRISM?[320,85,395]:[176,0,208];
+export const SPAWN=PRISM?[385,114,498]:ORIGIN.map((o,i)=>o+[145,31.5,155][i]);
 export const ATLAS=[256,256,1024];
 export const idx=(x,y,z)=>x+W*(y+H*z);
 export function cellAt(vox,x,y,z){return vox instanceof Uint8Array?vox[idx(x,y,z)]:vox.get(x,y,z);}

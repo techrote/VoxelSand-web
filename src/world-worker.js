@@ -1,7 +1,8 @@
 import {makeWorld,brush,cut,step,changes,totals,addTrialFrames} from './mega-world.js';
 import {FRAMES} from './gate-run.js';
+import {MAP} from './world-size.js';
 const blank=()=>({tick:0,active:0,eroded:0});
-let w=makeWorld(),running=false,frame=0,stat=blank(),mission=0,parked=null,gateOpen=false;
+let w=makeWorld(1027,true,MAP),running=false,frame=0,stat=blank(),mission=0,parked=null,gateOpen=false;
 function publish(reset=false,send=true,extra={}){
  const bricks=send?changes(w):null;
  postMessage({kind:'state',bricks,reset,mission,...extra,stat:{...stat,...totals(w),running,backend:'Sparse JS'}},bricks?.flatMap(p=>p.data?[p.data.buffer]:[])??[]);
@@ -28,7 +29,7 @@ onmessage=({data:m})=>{
  }
  switch(m.type){
   case 'run':running=!running;publish(false,false);return;
-  case 'reset':w=makeWorld(m.seed??1027);stat={tick:0,active:0,eroded:0};running=false;publish(true);return;
+  case 'reset':w=makeWorld(m.seed??1027,true,MAP);stat={tick:0,active:0,eroded:0};running=false;publish(true);return;
   case 'step':running=false;stat=step(w);break;
   case 'brush':brush(w,...m.xyz,m.radius,m.material);break;
   default:cut(w,m.type);break;

@@ -39,3 +39,9 @@ button,select{font:600 .82rem system-ui,sans-serif;border:1px solid #3a525c;colo
 .grid>aside,.panel{min-width:0}.tools{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 button:disabled,select:disabled{opacity:.48;cursor:default}
 @media(min-width:851px) and (max-width:1050px){.gate-launch{top:54px;right:10px}}
+
+.map-link{position:absolute;z-index:2;right:10px;bottom:10px;padding:7px 9px;background:#192e39ec;border:1px solid #577887;color:#b8e8f3;text-decoration:none;font:600 .74rem system-ui}
+.look-lock{position:absolute;z-index:2;right:10px;top:54px;min-height:31px;padding:0 .55rem}
+.stage:has(.look-lock:not([hidden])) .gate-launch{right:152px;top:10px}
+.stage:has(.gate-card:not([hidden])) .map-link{display:none}
+@media(max-width:570px){.map-link{bottom:58px}.look-lock{top:82px}.stage:has(.look-lock:not([hidden])) .gate-launch{top:46px;left:10px;right:auto}}

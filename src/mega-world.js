@@ -1,3 +1,4 @@
+import {authorPrism,PRISM_CUTS,SILT} from './prism-map.js';
 import {createTerrain,CUTS,W as SW,H as SH,D as SD} from './terrain.js';
 export const WORLD=[768,448,768],OFFSET=[176,0,208];
 export const GRAVEL=8,CLAY=9,GLASS=10,COPPER=11,QUARTZ=12,ICE=13,BASALT=14;
@@ -9,8 +10,8 @@ const xyz=id=>[(id%CX)*16,(Math.floor(id/CX)%CY)*16,Math.floor(id/PLANE)*16];
 const limited=(x,y,z)=>x>=0&&x<W&&y>=0&&y<H&&z>=0&&z<D;
 const simBounds=(x,y,z)=>x>0&&x<W-1&&y>=3&&y<H-1&&z>0&&z<D-1;
 export const UPPER=[649,367,604,654,380,664];
-export function makeWorld(seed=1027,scene=true){
- const w={seed,tick:0,eroded:0,blocks:new Map(),active:new Set(),dirty:new Set(),next:new Set(),marks:new Set()};
+export function makeWorld(seed=1027,scene=true,map="atlas"){
+ const w={map,seed,tick:0,eroded:0,blocks:new Map(),active:new Set(),dirty:new Set(),next:new Set(),marks:new Set()};
  if(!scene)return w;
  const box=(x0,y0,z0,x1,y1,z1,m)=>{for(let z=z0;z<z1;z++)for(let y=y0;y<y1;y++)for(let x=x0;x<x1;x++)place(w,x,y,z,m,false);};
  // One connected floor under the entire quarry, with the original split basin embedded.
@@ -31,6 +32,7 @@ export function makeWorld(seed=1027,scene=true){
    place(w,x,y,z,y<3?BED:terrain>12?(band>=13?SLATE:band>=9?BASALT:ROCK):ROCK,false);
   }
  }
+ if(map==="prism"){authorPrism(box,(x,y,z,m)=>place(w,x,y,z,m,false));return w;}
  const home=createTerrain(seed);
  for(let z=0;z<SD;z++)for(let y=0;y<SH;y++)for(let x=0;x<SW;x++){
   const i=x+SW*(y+SH*z),m=home.cells[i],f=home.water[i];
@@ -120,7 +122,7 @@ function place(w,x,y,z,m,changed=true,fill=255){
  if(water)(b.f??=new Uint8Array(4096))[i]=water;else if(prev)b.f[i]=0;
  if(b.wet)b.wet[i]=0;
  w.dirty.add(id);
- if(changed||water||m===SAND||m===GRAVEL)wake(w,x,y,z);
+ if(changed||water||m===SAND||m===GRAVEL||m===SILT)wake(w,x,y,z);
  return true;
 }
 function setFluid(w,x,y,z,v){
@@ -129,7 +131,7 @@ function setFluid(w,x,y,z,v){
 }
 export function brush(w,x,y,z,r,m){
  r=Math.max(1,Math.min(24,r|0));
- if(![0,1,2,3,GRAVEL,CLAY,GLASS,COPPER,QUARTZ,ICE,BASALT].includes(m))return 0;
+ if(![0,1,2,3,GRAVEL,CLAY,GLASS,COPPER,QUARTZ,ICE,BASALT,15,16,17,18,19,20,21,22].includes(m))return 0;
  let n=0;
  for(let k=z-r;k<=z+r;k++)for(let j=y-r;j<=y+r;j++)for(let i=x-r;i<=x+r;i++){
   if(!simBounds(i,j,k)||(i-x)**2+(j-y)**2+(k-z)**2>r*r)continue;
@@ -152,7 +154,7 @@ export function addTrialFrames(w,frames){
  }
 }
 export function cut(w,name){
- const c=name==='upper'?UPPER:CUTS[name]?.map((v,i)=>v+OFFSET[i%3]);
+ const c=w.map==='prism'?PRISM_CUTS[name]:name==='upper'?UPPER:CUTS[name]?.map((v,i)=>v+OFFSET[i%3]);
  if(!c)return 0;let n=0;
  for(let z=c[2];z<c[5];z++)for(let y=c[1];y<c[4];y++)for(let x=c[0];x<c[3];x++){
   if(sample(w,x,y,z))n+=place(w,x,y,z,VOID)?1:0;
@@ -174,7 +176,7 @@ export function step(w){
     const yy=j,xx=((t+pass)&1)?15-(k&15):k&15,zz=k>>4;
     i=xx+16*(yy+16*zz);
     const m=b.m[i],f=b.f?.[i]??0;
-    if(grain?m!==SAND&&m!==GRAVEL&&m!==PACKED&&m!==CLAY:!f)continue;
+    if(grain?m!==SAND&&m!==GRAVEL&&m!==PACKED&&m!==CLAY&&m!==SILT:!f)continue;
     const x=x0+xx,y=y0+yy,z=z0+zz;
     if(!simBounds(x,y,z))continue;
     const rot=(Math.imul(x,1471)^Math.imul(z,7307)^(t+pass)*131+y)&3;
@@ -190,6 +192,7 @@ export function step(w){
       }else if(b.wet)b.wet[i]=0;
       continue;
      }
+     if(m===SILT&&((t+x+z)&1)===0)continue;
      let nx=x,nz=z;
      if(sample(w,x,y-1,z)){
       if(m===GRAVEL&&(t+x+z)%3!==0)continue;
@@ -228,12 +231,19 @@ export function step(w){
 export function changes(w){
  const out=[];
  for(const id of w.dirty){
-  const b=getBlock(w,id);const a=b.m.slice();let on=false;
-  for(let i=0;i<4096;i++){if(b.f?.[i])a[i]=16+Math.ceil(b.f[i]*239/255);on||=a[i]!==0;}
+  const b=getBlock(w,id);const a=new Uint16Array(b.m);let on=false;
+  for(let i=0;i<4096;i++){if(b.f?.[i])a[i]=16+Math.ceil(b.f[i]*239/255);else if(a[i]>=16)a[i]+=240;on||=a[i]!==0;}
   if(on)out.push({id,data:a});else{out.push({id,data:null});w.blocks.delete(id);}
   // Store water stats on dirty bricks only.
-  if(b.f){let total=0,reservoir=0,escaped=0,diverted=0,pooled=0;const [x0,,z0]=xyz(id);
+  if(b.f){let total=0,reservoir=0,escaped=0,diverted=0,pooled=0;const [x0,y0,z0]=xyz(id);
    for(let i=0;i<4096;i++){const f=b.f[i];if(!f)continue;const x=x0+(i&15)-OFFSET[0],z=z0+(i>>8)-OFFSET[2];total+=f;
+    if(w.map==='prism'){
+     const px=x+OFFSET[0],pz=z+OFFSET[2],py=y0+((i>>4)&15);
+     if(px>=494&&px<=561&&pz>=159&&pz<=206&&py>=307)escaped+=f;
+     else if(px>=323&&px<=441&&pz>=257&&pz<=335&&py>=24&&py<=52)pooled+=f;
+     else diverted+=f;
+     continue;
+    }
     if(x>=0&&x<46&&z>=32&&z<75)reservoir+=f;
     if(x>=50&&x<SW&&z>=0&&z<89)escaped+=f;
     if(x>=0&&x<SW&&z>=79&&z<122)diverted+=f;
